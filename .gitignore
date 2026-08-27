@@ -1,0 +1,13 @@
+# Rust
+target/
+**/*.rs.bk
+# Node
+node_modules/
+dist/
+# Secrets & local env — never commit keys or funded accounts
+.env
+.env.*
+*.pem
+# misc
+*.log
+.DS_Store

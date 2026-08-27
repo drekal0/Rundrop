@@ -1,1 +1,51 @@
 # Rundrop
+
+Instant, code-gated USDC settlement for dispatch delivery, on Stellar.
+
+A funder locks stablecoin in escrow; a rider releases it by submitting the
+receiver's one-time code at the door; the contract verifies the code and splits the
+payout atomically to rider, merchant, and platform. The delivery code is a hashlock
+preimage, so the code doubles as cryptographic proof-of-delivery — and the contract
+holds the money, not us.
+
+Built for the Stellar Instaward program.
+
+## Repository layout
+
+| Path | What it is | Status |
+|---|---|---|
+| [`rundrop-escrow/`](./rundrop-escrow) | The Soroban escrow contract (Rust). The settlement core. | ✅ 12 tests green |
+| [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): mints codes, serves QR, mirrors status. Never retains the preimage. | ✅ 9 tests green |
+
+The frontend (funder / rider / payout surfaces) lands next and points at the
+coordinator's API and the deployed contract.
+
+## How the pieces fit
+
+1. The coordinator mints a 128-bit code, computes `sha256(preimage)`, and returns
+   the exact `create_delivery` arguments plus the code (once) to hand to the receiver.
+2. The funder signs `fund` in their wallet — USDC is pulled into the contract.
+3. At delivery, the rider scans the receiver's code and signs `confirm_delivery`;
+   the contract checks the preimage and splits the USDC in one transaction.
+4. If a delivery times out, the escrow locks to `Disputed` for admin resolution —
+   it never auto-refunds, because on-chain "never delivered" and "withholding the
+   code" are indistinguishable.
+
+The contract and the coordinator hash the **same raw bytes** — a shared
+`sha256(0x00..0x0f)` vector is asserted in both test suites, so the hashlock can't
+silently break on an encoding mismatch.
+
+## Design decisions worth knowing
+
+- **Hashlock + auth, together.** Releasing funds needs the rider's signature *and* a
+  valid preimage. A leaked hash alone is useless.
+- **The coordinator forgets the code.** It stores only the hash; no endpoint returns
+  the code to a rider. That's what keeps the code an honest proof-of-delivery.
+- **One machine, two modes.** Prepaid escrow and settlement rail are the same
+  contract — only the funder differs.
+
+See each package's README for its interface, tests, and run/deploy commands.
+
+## License
+
+MIT
