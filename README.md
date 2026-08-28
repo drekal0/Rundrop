@@ -49,3 +49,13 @@ See each package's README for its interface, tests, and run/deploy commands.
 ## License
 
 MIT
+
+## Live on Stellar testnet
+
+The escrow contract is deployed and initialized on Stellar testnet, with a full
+fund → confirm-with-code → split settlement executed end to end against it — the
+locked payment released only on a valid delivery code and split atomically to
+rider, merchant, and platform.
+
+- **Contract ID:** `CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7`
+- **Explorer:** https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7
