@@ -36,7 +36,7 @@ fn setup() -> Fixture {
     let token_admin = token::StellarAssetClient::new(&env, &token);
     let token_client = token::TokenClient::new(&env, &token);
 
-    let contract_id = env.register_contract(None, RundropEscrow);
+    let contract_id = env.register(RundropEscrow, ());
     let client = RundropEscrowClient::new(&env, &contract_id);
     client.init(&admin);
 
