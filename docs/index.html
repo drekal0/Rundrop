@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Rundrop — the code settles the drop</title>
+<meta name="description" content="Rundrop is a code-gated USDC escrow rail for dispatch delivery. Lock the payment, deliver, enter the receiver's code — and it splits to rider, merchant, and platform instantly on Stellar. No cash float, no reconciliation." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#14181d;
+    --ink-soft:#1c232a;
+    --ink-2:#252d35;
+    --paper:#e7dfce;
+    --paper-2:#f0e9db;
+    --cream:#faf6ee;
+    --signal:#ff5a1f;
+    --signal-deep:#dd4416;
+    --settle:#12734f;
+    --settle-soft:#1c9067;
+    --stamp:#b23a2e;
+    --line: rgba(20,24,29,.14);
+    --line-strong: rgba(20,24,29,.30);
+    --font-display:'Archivo', system-ui, sans-serif;
+    --font-body:'Inter', system-ui, sans-serif;
+    --font-mono:'Space Mono', ui-monospace, monospace;
+    --maxw: 1160px;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:var(--font-body);
+    background:var(--cream);
+    color:var(--ink);
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  a{color:inherit;text-decoration:none}
+  img{max-width:100%}
+
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 28px}
+  .eyebrow{
+    font-family:var(--font-mono);
+    font-size:12px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--signal-deep);font-weight:700;
+  }
+  .eyebrow.on-dark{color:var(--signal)}
+  .eyebrow.settle{color:var(--settle)}
+
+  h1,h2,h3{font-family:var(--font-display);font-weight:900;line-height:1.02;letter-spacing:-.02em}
+  .display{font-size:clamp(44px,7vw,88px);text-transform:uppercase}
+  h2{font-size:clamp(30px,4.6vw,52px);text-transform:uppercase;letter-spacing:-.015em}
+  h3{font-size:22px;letter-spacing:-.01em}
+
+  /* ---------- NAV ---------- */
+  nav{
+    position:sticky;top:0;z-index:50;
+    background:rgba(250,246,238,.82);
+    backdrop-filter:saturate(1.2) blur(8px);
+    border-bottom:1px solid var(--line);
+  }
+  .nav-inner{display:flex;align-items:center;justify-content:space-between;height:66px}
+  .brand{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:900;font-size:20px;letter-spacing:-.01em;text-transform:uppercase}
+  .brand .glyph{
+    width:26px;height:26px;position:relative;flex:0 0 auto;
+  }
+  .brand .glyph svg{display:block}
+  .nav-links{display:flex;gap:28px;align-items:center;font-size:14px;font-weight:500}
+  .nav-links a{color:var(--ink);opacity:.72;transition:opacity .15s}
+  .nav-links a:hover{opacity:1}
+  .btn{
+    font-family:var(--font-body);font-weight:600;font-size:14px;
+    border:none;cursor:pointer;border-radius:2px;
+    padding:11px 18px;transition:transform .12s, background .15s, box-shadow .15s;
+    display:inline-flex;align-items:center;gap:8px;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-primary{background:var(--signal);color:#fff;box-shadow:0 1px 0 var(--signal-deep)}
+  .btn-primary:hover{background:var(--signal-deep)}
+  .btn-ghost{background:transparent;color:var(--ink);border:1px solid var(--line-strong)}
+  .btn-ghost:hover{background:rgba(20,24,29,.05)}
+  .btn-lg{padding:15px 26px;font-size:15px}
+  .nav .btn{padding:9px 16px}
+  @media(max-width:760px){.nav-links a:not(.nav-cta){display:none}}
+
+  /* ---------- HERO ---------- */
+  .hero{padding:64px 0 40px;position:relative}
+  .hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:52px;align-items:center}
+  @media(max-width:900px){.hero-grid{grid-template-columns:1fr;gap:40px}}
+  .hero h1{margin:20px 0 0}
+  .hero .lede{font-size:clamp(17px,1.6vw,20px);max-width:34ch;margin-top:22px;opacity:.82}
+  .hero .lede b{font-weight:600;opacity:1}
+  .hero-cta{display:flex;gap:12px;margin-top:30px;flex-wrap:wrap}
+  .assure{display:flex;gap:22px;margin-top:26px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12px;letter-spacing:.02em;opacity:.72}
+  .assure span{display:flex;align-items:center;gap:7px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--settle-soft);flex:0 0 auto}
+
+  .word-motion{color:var(--signal)}
+  .word-settle{color:var(--settle)}
+
+  /* ---------- SLIP (signature) ---------- */
+  .slip{
+    background:var(--cream);
+    border:1.5px solid var(--ink);
+    border-radius:6px;
+    box-shadow:14px 14px 0 rgba(20,24,29,.10);
+    overflow:hidden;
+    position:relative;
+    opacity:0;transform:translateY(16px);
+  }
+  .slip.in{animation:rise .7s cubic-bezier(.2,.7,.2,1) forwards}
+  @keyframes rise{to{opacity:1;transform:none}}
+  .slip-top{
+    background:var(--ink);color:var(--cream);
+    padding:16px 20px;display:flex;justify-content:space-between;align-items:center;
+  }
+  .slip-top .lbl{font-family:var(--font-mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.65}
+  .slip-top .no{font-family:var(--font-mono);font-size:13px;font-weight:700;color:var(--signal)}
+  .slip-body{padding:20px}
+  .slip-row{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .slip-row .k{font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.55}
+  .slip-row .v{font-size:14px;font-weight:600}
+  .slip-amount{display:flex;justify-content:space-between;align-items:center;padding:16px 0 6px}
+  .slip-amount .lockstate{font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;display:inline-flex;align-items:center;gap:7px;color:var(--signal-deep)}
+  .slip-amount .lockstate.settled{color:var(--settle)}
+  .slip-amount .amt{font-family:var(--font-display);font-weight:800;font-size:30px;letter-spacing:-.01em}
+  .amt small{font-size:14px;font-weight:600;opacity:.5;font-family:var(--font-mono)}
+
+  .codeblock{margin-top:14px;background:var(--paper-2);border:1px solid var(--line);border-radius:4px;padding:14px}
+  .codeblock .hint{font-size:12px;opacity:.7;margin-bottom:9px}
+  .codeblock .hint b{font-family:var(--font-mono);font-weight:700;color:var(--ink);letter-spacing:.06em}
+  .code-input-row{display:flex;gap:8px}
+  .code-input{
+    flex:1;font-family:var(--font-mono);font-weight:700;font-size:16px;letter-spacing:.14em;
+    text-transform:uppercase;padding:11px 13px;border:1.5px solid var(--ink);border-radius:3px;
+    background:var(--cream);color:var(--ink);width:100%;
+  }
+  .code-input:focus{outline:2px solid var(--signal);outline-offset:1px}
+  .confirm-btn{
+    font-family:var(--font-body);font-weight:700;font-size:14px;color:#fff;background:var(--signal);
+    border:none;border-radius:3px;padding:0 18px;cursor:pointer;white-space:nowrap;transition:background .15s,transform .1s;
+  }
+  .confirm-btn:hover{background:var(--signal-deep)}
+  .confirm-btn:active{transform:translateY(1px)}
+  .confirm-btn:disabled{opacity:.5;cursor:default}
+
+  .split{margin-top:14px;display:none}
+  .split.show{display:block}
+  .split-head{font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.55;margin-bottom:8px}
+  .split-row{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:10px 12px;border-radius:4px;margin-bottom:7px;
+    background:var(--paper-2);border:1px solid var(--line);
+    opacity:0;transform:translateX(-8px);
+  }
+  .split-row.pay{animation:slidein .4s forwards}
+  @keyframes slidein{to{opacity:1;transform:none}}
+  .split-row .who{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px}
+  .split-row .who i{width:8px;height:8px;border-radius:50%;background:var(--settle-soft);display:block}
+  .split-row .who.rider i{background:var(--signal)}
+  .split-row .val{font-family:var(--font-mono);font-weight:700;font-size:14px;color:var(--settle)}
+  .settle-bar{
+    margin-top:12px;display:none;align-items:center;justify-content:space-between;gap:10px;
+    background:var(--settle);color:#fff;border-radius:4px;padding:11px 14px;
+  }
+  .settle-bar.show{display:flex}
+  .settle-bar .txt{font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px}
+  .settle-bar .tx{font-family:var(--font-mono);font-size:11px;opacity:.8}
+  .cashout{margin-top:10px;display:none;text-align:center}
+  .cashout.show{display:block}
+  .cashout button{
+    font-family:var(--font-body);font-weight:600;font-size:13px;background:transparent;
+    border:1px solid var(--line-strong);border-radius:40px;padding:8px 18px;cursor:pointer;color:var(--ink);
+  }
+  .cashout button:hover{background:rgba(20,24,29,.05)}
+  .replay{position:absolute;top:14px;right:16px;background:transparent;border:none;color:var(--cream);cursor:pointer;font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;opacity:.55;text-transform:uppercase}
+  .replay:hover{opacity:1}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* ---------- MARQUEE / STAT BAND ---------- */
+  .band{background:var(--ink);color:var(--cream);padding:16px 0;overflow:hidden;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+  .marquee{display:flex;gap:44px;white-space:nowrap;font-family:var(--font-mono);font-size:13px;letter-spacing:.06em;text-transform:uppercase;animation:scroll 26s linear infinite;width:max-content}
+  .marquee span{display:inline-flex;align-items:center;gap:44px;opacity:.85}
+  .marquee b{color:var(--signal);font-weight:700}
+  @keyframes scroll{to{transform:translateX(-50%)}}
+  @media(prefers-reduced-motion:reduce){.marquee{animation:none}}
+
+  /* ---------- SECTIONS ---------- */
+  section{padding:96px 0}
+  .sec-head{max-width:60ch}
+  .sec-head h2{margin:16px 0}
+  .sec-head p{font-size:18px;opacity:.78;max-width:52ch}
+  .reveal{opacity:0;transform:translateY(22px);transition:opacity .6s ease, transform .6s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  /* problem */
+  .problem{background:var(--paper);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .prob-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:52px}
+  @media(max-width:820px){.prob-grid{grid-template-columns:1fr}}
+  .prob-card{background:var(--cream);border:1px solid var(--line);border-radius:5px;padding:26px 24px;position:relative}
+  .prob-card .stamp{position:absolute;top:20px;right:22px;font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;color:var(--stamp);border:1.5px solid var(--stamp);border-radius:3px;padding:3px 8px;transform:rotate(6deg);text-transform:uppercase;font-weight:700}
+  .prob-card h3{margin-bottom:10px;font-size:19px}
+  .prob-card p{font-size:15px;opacity:.78}
+  .bigstat{font-family:var(--font-display);font-weight:900;font-size:clamp(56px,9vw,104px);line-height:.9;letter-spacing:-.03em;color:var(--stamp)}
+  .bigstat-wrap{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:8px}
+  .bigstat-wrap p{max-width:34ch;font-size:16px;opacity:.8;padding-bottom:8px}
+
+  /* how it works */
+  .steps{margin-top:56px;display:grid;grid-template-columns:1fr 1fr;gap:0 0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  @media(max-width:820px){.steps{grid-template-columns:1fr}}
+  .step{padding:30px 30px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);position:relative;background:var(--cream)}
+  @media(max-width:820px){.step{border-right:none}}
+  .step:nth-child(2n){border-right:none}
+  .step .num{font-family:var(--font-mono);font-weight:700;font-size:13px;color:var(--signal-deep);letter-spacing:.1em}
+  .step h3{margin:14px 0 8px;font-size:20px}
+  .step p{font-size:15px;opacity:.78}
+  .step .tag{display:inline-block;margin-top:14px;font-family:var(--font-mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;background:var(--paper-2);border:1px solid var(--line);border-radius:20px;padding:4px 11px;opacity:.85}
+  .step.settle-step .num{color:var(--settle)}
+
+  /* keystone / hashlock */
+  .keystone{background:var(--ink);color:var(--cream)}
+  .key-grid{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;margin-top:12px}
+  @media(max-width:900px){.key-grid{grid-template-columns:1fr;gap:36px}}
+  .keystone h2{color:var(--cream)}
+  .keystone .sec-head p{opacity:.72}
+  .key-points{margin-top:30px;display:flex;flex-direction:column;gap:22px}
+  .key-point{display:flex;gap:16px}
+  .key-point .kb{font-family:var(--font-mono);color:var(--signal);font-weight:700;font-size:13px;flex:0 0 auto;padding-top:2px}
+  .key-point h3{color:var(--cream);font-size:17px;margin-bottom:5px}
+  .key-point p{font-size:14.5px;opacity:.7}
+  .lockcard{background:var(--ink-soft);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:26px;font-family:var(--font-mono)}
+  .lockcard .lc-lbl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.5;margin-bottom:6px}
+  .lc-line{font-size:13px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .lc-line .c1{opacity:.6}
+  .lc-line .c2{color:var(--signal);word-break:break-all;text-align:right}
+  .lc-line .c2.ok{color:var(--settle-soft)}
+  .lc-note{margin-top:16px;font-family:var(--font-body);font-size:12.5px;opacity:.55;line-height:1.5}
+
+  /* modes */
+  .modes-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:52px}
+  @media(max-width:820px){.modes-grid{grid-template-columns:1fr}}
+  .mode{border:1.5px solid var(--ink);border-radius:6px;padding:30px;background:var(--cream);position:relative}
+  .mode.escrow{box-shadow:10px 10px 0 var(--signal)}
+  .mode.rail{box-shadow:10px 10px 0 var(--settle)}
+  .mode .mtag{font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+  .mode.escrow .mtag{color:var(--signal-deep)}
+  .mode.rail .mtag{color:var(--settle)}
+  .mode h3{margin:12px 0 6px;font-size:23px}
+  .mode>p{font-size:15px;opacity:.78;margin-bottom:18px}
+  .mspec{list-style:none}
+  .mspec li{display:flex;gap:11px;padding:8px 0;border-top:1px dashed var(--line);font-size:14px}
+  .mspec li:first-child{border-top:none}
+  .mspec .lab{font-family:var(--font-mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;opacity:.5;flex:0 0 128px}
+  .mspec .txt{font-weight:500}
+  .one-spine{margin-top:28px;text-align:center;font-family:var(--font-mono);font-size:12.5px;letter-spacing:.04em;opacity:.7;text-transform:uppercase}
+
+  /* why stellar */
+  .stellar{background:var(--paper);border-top:1px solid var(--line)}
+  .why-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:52px}
+  @media(max-width:820px){.why-grid{grid-template-columns:1fr}}
+  .why{padding:28px 24px;border:1px solid var(--line);border-radius:5px;background:var(--cream)}
+  .why .wi{width:34px;height:34px;border-radius:4px;background:var(--ink);color:var(--signal);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-weight:700;margin-bottom:16px}
+  .why h3{font-size:18px;margin-bottom:8px}
+  .why p{font-size:14.5px;opacity:.78}
+
+  /* CTA */
+  .cta{background:var(--signal);color:#fff;text-align:center}
+  .cta h2{color:#fff;max-width:20ch;margin:0 auto 20px}
+  .cta p{font-size:18px;max-width:44ch;margin:0 auto 32px;opacity:.94}
+  .cta .btn-primary{background:var(--ink);box-shadow:0 1px 0 #000}
+  .cta .btn-primary:hover{background:#000}
+  .cta .btn-ghost{border-color:rgba(255,255,255,.6);color:#fff}
+  .cta .btn-ghost:hover{background:rgba(255,255,255,.12)}
+  .cta-btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .cta .proof{margin:30px auto 0;display:inline-flex;flex-direction:column;gap:7px;align-items:center;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.28);border-radius:12px;padding:15px 22px}
+  .cta .proof-lbl{font-family:var(--font-mono);font-size:11px;letter-spacing:.09em;text-transform:uppercase;opacity:.82}
+  .cta .proof-id{font-family:var(--font-mono);font-size:15px;color:#fff;text-decoration:none;border-bottom:1px dashed rgba(255,255,255,.55);padding-bottom:2px;word-break:break-all}
+  .cta .proof-id:hover{border-bottom-style:solid}
+
+  footer{background:var(--ink);color:var(--cream);padding:44px 0}
+  .foot-inner{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+  .foot-inner .brand{color:var(--cream)}
+  footer .fnote{font-family:var(--font-mono);font-size:12px;opacity:.5;letter-spacing:.03em}
+  .foot-links{display:flex;gap:22px;font-size:13px;opacity:.75}
+
+  ::selection{background:var(--signal);color:#fff}
+  @media(prefers-reduced-motion:reduce){
+    .reveal{transition:none;opacity:1;transform:none}
+    .slip{animation:none;opacity:1;transform:none}
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <div class="brand">
+      <span class="glyph" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+          <rect x="1" y="1" width="24" height="24" rx="5" fill="#14181d"/>
+          <path d="M13 6 L13 15" stroke="#ff5a1f" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M9 12 L13 16 L17 12" stroke="#ff5a1f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="13" cy="19.5" r="1.7" fill="#12734f"/>
+        </svg>
+      </span>
+      Rundrop
+    </div>
+    <div class="nav-links">
+      <a href="#problem">The problem</a>
+      <a href="#how">How it works</a>
+      <a href="#keystone">The code</a>
+      <a href="#modes">Two modes</a>
+      <a href="#cta" class="btn btn-primary nav-cta">Build on Stellar</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">Code-gated USDC escrow · Live on Stellar testnet</span>
+      <h1 class="display">The code<br><span class="word-motion">drops</span> the<br><span class="word-settle">money</span></h1>
+      <p class="lede">Lock a delivery's payment on Stellar. The rider delivers, the receiver hands over a code, and the funds <b>split to rider, merchant, and platform in one transaction.</b> No cash float. No end-of-shift reconciliation.</p>
+      <div class="hero-cta">
+        <a href="#how" class="btn btn-primary btn-lg">See how a drop settles</a>
+        <a href="#cta" class="btn btn-ghost btn-lg">Read the build</a>
+      </div>
+      <div class="assure">
+        <span><i class="dot"></i>Trustless escrow on Soroban</span>
+        <span><i class="dot"></i>Instant rider payout</span>
+        <span><i class="dot"></i>Cash out to bank &amp; mobile money</span>
+      </div>
+    </div>
+
+    <!-- SIGNATURE: interactive delivery slip -->
+    <div class="slip" id="slip">
+      <button class="replay" id="replay" aria-label="Replay demo">↺ Replay</button>
+      <div class="slip-top">
+        <span class="lbl">Rundrop waybill</span>
+        <span class="no">RD-7F2K9Q</span>
+      </div>
+      <div class="slip-body">
+        <div class="slip-row"><span class="k">Package</span><span class="v">Documents · 1.2kg</span></div>
+        <div class="slip-row"><span class="k">From → To</span><span class="v">Yaba → Lekki Phase 1</span></div>
+        <div class="slip-row"><span class="k">Rider</span><span class="v">Musa A.</span></div>
+        <div class="slip-amount">
+          <span class="lockstate" id="lockstate"><span id="lockglyph">🔒</span> <span id="lockword">Locked in escrow</span></span>
+          <span class="amt">28.00 <small>USDC</small></span>
+        </div>
+
+        <div class="codeblock" id="codeblock">
+          <div class="hint">Receiver's code at handoff: <b id="showncode">7F2-K9Q</b></div>
+          <div class="code-input-row">
+            <input class="code-input" id="codeInput" value="7F2-K9Q" maxlength="9" aria-label="Delivery code" />
+            <button class="confirm-btn" id="confirmBtn">Confirm delivery</button>
+          </div>
+        </div>
+
+        <div class="split" id="split">
+          <div class="split-head">Split &amp; settled</div>
+          <div class="split-row" data-delay="0"><span class="who rider"><i></i>Rider · Musa A.</span><span class="val">+24.00 USDC</span></div>
+          <div class="split-row" data-delay="180"><span class="who"><i></i>Merchant</span><span class="val">+3.20 USDC</span></div>
+          <div class="split-row" data-delay="360"><span class="who"><i></i>Platform</span><span class="val">+0.80 USDC</span></div>
+        </div>
+
+        <div class="settle-bar" id="settleBar">
+          <span class="txt">✓ Settled on Stellar</span>
+          <a class="tx" href="https://stellar.expert/explorer/testnet/tx/5052b79ed46bb71ba2272fc50748e2ecfe82b16e37b08e0037b30b78b859fcbb" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">tx 5052b7…9fcbb ↗</a>
+        </div>
+        <div class="cashout" id="cashout">
+          <button>Cash out 24.00 USDC → GTBank ••4471</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- STAT BAND -->
+<div class="band" aria-hidden="true">
+  <div class="marquee">
+    <span>Cash-on-delivery <b>60–85%</b> of transactions&nbsp;·&nbsp; Riders carry the float&nbsp;·&nbsp; Merchants wait <b>days</b> to be paid&nbsp;·&nbsp; Reconciled by hand over WhatsApp&nbsp;·&nbsp; Cash is the biggest leak&nbsp;·&nbsp;</span>
+    <span>Cash-on-delivery <b>60–85%</b> of transactions&nbsp;·&nbsp; Riders carry the float&nbsp;·&nbsp; Merchants wait <b>days</b> to be paid&nbsp;·&nbsp; Reconciled by hand over WhatsApp&nbsp;·&nbsp; Cash is the biggest leak&nbsp;·&nbsp;</span>
+  </div>
+</div>
+
+<!-- PROBLEM -->
+<section class="problem" id="problem">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">The cash leg is broken</span>
+      <div class="bigstat-wrap" style="margin-top:20px">
+        <span class="bigstat">60–85%</span>
+        <p>of Sub-Saharan e-commerce still settles cash-on-delivery — and the cash is where dispatch logistics bleeds.</p>
+      </div>
+    </div>
+    <div class="prob-grid">
+      <div class="prob-card reveal">
+        <span class="stamp">Float</span>
+        <h3>Riders carry the risk</h3>
+        <p>Every rider ends the shift holding cash, counting change, and reconciling collections by hand. Money in transit is the single biggest source of fraud and loss.</p>
+      </div>
+      <div class="prob-card reveal">
+        <span class="stamp">Delay</span>
+        <h3>Merchants wait days</h3>
+        <p>Collected cash trickles back through manual remittance workflows. Working capital sits idle in a rider's pocket instead of the merchant's account.</p>
+      </div>
+      <div class="prob-card reveal">
+        <span class="stamp">Returns</span>
+        <h3>Failed drops cost twice</h3>
+        <p>A refused delivery becomes return-logistics cost with no clean way to unwind the payment. The cash model has no answer for it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">One flow, end to end</span>
+      <h2>How a drop settles</h2>
+      <p>The payment is locked before the package moves and released only against the receiver's code. Every step is a real Stellar transaction — not a ledger entry we promise to honor.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal">
+        <span class="num">01 — FUND</span>
+        <h3>Lock the payment</h3>
+        <p>The buyer or the merchant funds the delivery in USDC. The amount is held in a Soroban escrow contract, committed against a delivery code.</p>
+        <span class="tag">USDC locked on-chain</span>
+      </div>
+      <div class="step reveal">
+        <span class="num">02 — CODE</span>
+        <h3>Issue the code</h3>
+        <p>A high-entropy code is issued to the receiver as a QR and a short string. Only its hash lives on-chain — the code itself is the key to release.</p>
+        <span class="tag">Hashlock committed</span>
+      </div>
+      <div class="step reveal">
+        <span class="num">03 — DELIVER</span>
+        <h3>Rider makes the drop</h3>
+        <p>The rider picks up and delivers. At the gate, the receiver hands over the code — the same physical moment as taking the package.</p>
+        <span class="tag">Proof at handoff</span>
+      </div>
+      <div class="step reveal settle-step">
+        <span class="num">04 — SETTLE</span>
+        <h3>Split, instantly</h3>
+        <p>The rider submits the code. The contract verifies it and splits the USDC to rider, merchant, and platform in a single transaction — in about five seconds.</p>
+        <span class="tag">Atomic payout</span>
+      </div>
+      <div class="step reveal settle-step" style="grid-column:1 / -1;border-right:none">
+        <span class="num">05 — CASH OUT</span>
+        <h3>Rider gets paid — and off-ramps on demand</h3>
+        <p>Earnings land in the rider's wallet as USDC. They cash out to a Nigerian bank or mobile money through an existing Stellar anchor, whenever they want. No waiting on a payout run, no cash to reconcile.</p>
+        <span class="tag">SEP-24 off-ramp via anchor</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- KEYSTONE / HASHLOCK -->
+<section class="keystone" id="keystone">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow on-dark">The keystone</span>
+      <h2>The code is the key</h2>
+      <p>Proof-of-delivery isn't a checkbox the rider ticks. It's cryptographically bound to the money.</p>
+    </div>
+    <div class="key-grid">
+      <div class="reveal">
+        <div class="key-points">
+          <div class="key-point">
+            <span class="kb">◆</span>
+            <div><h3>A hashlock, not a promise</h3><p>On funding, the contract stores only the hash of the code. Releasing funds requires submitting a code that hashes to it — so the receiver holding the code is holding the release key.</p></div>
+          </div>
+          <div class="key-point">
+            <span class="kb">◆</span>
+            <div><h3>The rider can't self-confirm</h3><p>No code, no payout. The only path to release runs through the receiver's handoff, which is exactly the event you want to pay against.</p></div>
+          </div>
+          <div class="key-point">
+            <span class="kb">◆</span>
+            <div><h3>Brute-force resistant by design</h3><p>The real key is a 128-bit preimage carried as a QR — a short human code is only for the verbal handshake, so a public on-chain hash can't be guessed.</p></div>
+          </div>
+          <div class="key-point">
+            <span class="kb">◆</span>
+            <div><h3>Timeouts lock, they don't refund</h3><p>On-chain, "never delivered" and "withholding the code" look identical. A timeout moves funds to review — never an automatic release in either direction.</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="lockcard reveal">
+        <div class="lc-lbl">// escrow state</div>
+        <div class="lc-line"><span class="c1">code_hash</span><span class="c2">sha256( preimage )</span></div>
+        <div class="lc-line"><span class="c1">locked</span><span class="c2">28.00 USDC</span></div>
+        <div class="lc-line"><span class="c1">split</span><span class="c2">rider / merchant / platform</span></div>
+        <div class="lc-line"><span class="c1">timeout</span><span class="c2">→ disputed (locked)</span></div>
+        <div class="lc-line"><span class="c1">confirm_delivery(preimage)</span><span class="c2 ok">✓ hash match → released</span></div>
+        <div class="lc-note">Prepaid escrow and settlement rail are the same contract — one hashlock, one atomic split, two funding sources.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODES -->
+<section id="modes">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">One spine, two modes</span>
+      <h2>Pick where the money starts</h2>
+      <p>Same escrow, same code, same instant split. The only difference is who funds the lock — so you meet riders and merchants where they already are.</p>
+    </div>
+    <div class="modes-grid">
+      <div class="mode escrow reveal">
+        <span class="mtag">Mode A — in motion</span>
+        <h3>Prepaid escrow</h3>
+        <p>The buyer pays up front in USDC. The money never leaves the lock until the code confirms — so failed deliveries stop costing twice.</p>
+        <ul class="mspec">
+          <li><span class="lab">Funds the lock</span><span class="txt">Buyer, up front</span></li>
+          <li><span class="lab">Kills bad returns</span><span class="txt">Yes — nothing releases without the code</span></li>
+          <li><span class="lab">Refund path</span><span class="txt">Back to the buyer, on review</span></li>
+          <li><span class="lab">Best for</span><span class="txt">Prepaid orders, high-value drops</span></li>
+        </ul>
+      </div>
+      <div class="mode rail reveal">
+        <span class="mtag">Mode B — settled</span>
+        <h3>Settlement rail</h3>
+        <p>The buyer pays however they like — cash or transfer. Rundrop settles the back end in USDC, so riders and merchants stop chasing cash.</p>
+        <ul class="mspec">
+          <li><span class="lab">Funds the lock</span><span class="txt">Merchant or platform</span></li>
+          <li><span class="lab">Consumer friction</span><span class="txt">None — no crypto at the door</span></li>
+          <li><span class="lab">Refund path</span><span class="txt">Back to the funder, on review</span></li>
+          <li><span class="lab">Best for</span><span class="txt">Existing COD volume, fast adoption</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="one-spine reveal">↳ one Soroban contract · one hashlock · one atomic split</div>
+  </div>
+</section>
+
+<!-- WHY STELLAR -->
+<section class="stellar">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow settle">Why Stellar, specifically</span>
+      <h2>The rails that make this real</h2>
+    </div>
+    <div class="why-grid">
+      <div class="why reveal">
+        <div class="wi">$</div>
+        <h3>USDC &amp; live anchors</h3>
+        <p>The fiat off-ramp is a mature integration, not a research project. Riders cash out to bank and mobile money through anchors already operating across Africa.</p>
+      </div>
+      <div class="why reveal">
+        <div class="wi">⚡</div>
+        <h3>Fast, near-free finality</h3>
+        <p>Sub-cent fees and five-second settlement are exactly what cash and wire can't offer at delivery-fee sizes. The economics only work on rails like these.</p>
+      </div>
+      <div class="why reveal">
+        <div class="wi">◈</div>
+        <h3>Trustless by contract</h3>
+        <p>Soroban escrow means the contract holds the money and enforces the code — "we don't hold your funds" is a claim you can actually stand behind.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta" id="cta">
+  <div class="wrap">
+    <span class="eyebrow on-dark" style="color:#fff;opacity:.9">Rundrop · Stellar Instaward</span>
+    <h2 style="margin-top:16px">Kill the cash leg</h2>
+    <p>A code-gated settlement rail for the millions of independent dispatch riders who move the informal economy. Fund it, deliver it, drop the money.</p>
+    <div class="cta-btns">
+      <a href="https://github.com/drekal0/Rundrop" target="_blank" rel="noopener" class="btn btn-primary btn-lg">Read the build on GitHub</a>
+      <a href="https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7" target="_blank" rel="noopener" class="btn btn-ghost btn-lg">Verify the contract on-chain</a>
+    </div>
+    <div class="proof">
+      <span class="proof-lbl">Live on Stellar testnet · verify it yourself</span>
+      <a class="proof-id" href="https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7" target="_blank" rel="noopener">CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7 ↗</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <div class="brand">
+      <span class="glyph" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+          <rect x="1" y="1" width="24" height="24" rx="5" fill="#faf6ee"/>
+          <path d="M13 6 L13 15" stroke="#ff5a1f" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M9 12 L13 16 L17 12" stroke="#ff5a1f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="13" cy="19.5" r="1.7" fill="#12734f"/>
+        </svg>
+      </span>
+      Rundrop
+    </div>
+    <div class="foot-links">
+      <a href="#how">How it works</a>
+      <a href="#keystone">The code</a>
+      <a href="#modes">Two modes</a>
+    </div>
+    <span class="fnote">Built on Stellar · Soroban escrow · <a href="https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7" target="_blank" rel="noopener" style="color:inherit">testnet contract ↗</a></span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // slip reveal on load
+  var slip = document.getElementById('slip');
+  requestAnimationFrame(function(){ slip.classList.add('in'); });
+
+  var confirmBtn = document.getElementById('confirmBtn');
+  var codeInput  = document.getElementById('codeInput');
+  var split      = document.getElementById('split');
+  var settleBar  = document.getElementById('settleBar');
+  var cashout    = document.getElementById('cashout');
+  var codeblock  = document.getElementById('codeblock');
+  var lockword   = document.getElementById('lockword');
+  var lockglyph  = document.getElementById('lockglyph');
+  var lockstate  = document.getElementById('lockstate');
+  var replay     = document.getElementById('replay');
+
+  var running = false;
+
+  function settle(){
+    if(running) return;
+    running = true;
+    confirmBtn.disabled = true;
+    confirmBtn.innerHTML = '<span class="spin"></span>';
+
+    setTimeout(function(){
+      lockword.textContent = 'Verifying code…';
+      lockglyph.textContent = '⏳';
+    }, 200);
+
+    setTimeout(function(){
+      codeblock.style.display = 'none';
+      lockstate.classList.add('settled');
+      lockglyph.textContent = '✓';
+      lockword.textContent = 'Released';
+      split.classList.add('show');
+      var rows = split.querySelectorAll('.split-row');
+      rows.forEach(function(r){
+        var d = parseInt(r.getAttribute('data-delay'),10) || 0;
+        setTimeout(function(){ r.classList.add('pay'); }, d);
+      });
+    }, 900);
+
+    setTimeout(function(){ settleBar.classList.add('show'); }, 1650);
+    setTimeout(function(){ cashout.classList.add('show'); running=false; }, 2050);
+  }
+
+  confirmBtn.addEventListener('click', settle);
+  codeInput.addEventListener('keydown', function(e){ if(e.key==='Enter') settle(); });
+
+  replay.addEventListener('click', function(){
+    running = false;
+    split.classList.remove('show');
+    settleBar.classList.remove('show');
+    cashout.classList.remove('show');
+    split.querySelectorAll('.split-row').forEach(function(r){ r.classList.remove('pay'); });
+    codeblock.style.display = '';
+    lockstate.classList.remove('settled');
+    lockglyph.textContent = '🔒';
+    lockword.textContent = 'Locked in escrow';
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Confirm delivery';
+  });
+
+  // scroll reveal
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if(en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target); }
+    });
+  }, {threshold:.16});
+  document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+})();
+</script>
+</body>
+</html>
