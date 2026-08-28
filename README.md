@@ -59,3 +59,5 @@ rider, merchant, and platform.
 
 - **Contract ID:** `CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7`
 - **Explorer:** https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7
+
+**Live demo:** [rundrop on Stellar testnet](https://drekal0.github.io/Rundrop/)
