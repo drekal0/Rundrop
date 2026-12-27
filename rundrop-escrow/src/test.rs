@@ -2,8 +2,8 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{Address as _, Ledger};
-use soroban_sdk::{token, Address, Bytes, BytesN, Env};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger, MockAuth, MockAuthInvoke};
+use soroban_sdk::{map, token, vec, Address, Bytes, BytesN, Env, IntoVal, Map, Symbol, Val, Vec};
 
 #[allow(dead_code)]
 struct Fixture {
@@ -254,4 +254,273 @@ fn sha256_matches_coordinator_vector() {
         ],
     );
     assert_eq!(computed, expected);
+}
+
+// --- Events ---
+
+// Asserts the last call emitted exactly one escrow event, spelled out as raw topics and
+// data. This is the format the indexer reads, so a change here breaks the backend.
+fn assert_event(f: &Fixture, name: &str, did: &BytesN<32>, data: Map<Symbol, Val>) {
+    let env = &f.env;
+    assert_eq!(
+        env.events().all().filter_by_contract(&f.client.address),
+        vec![
+            env,
+            (
+                f.client.address.clone(),
+                (Symbol::new(env, "rundrop"), Symbol::new(env, name), did.clone()).into_val(env),
+                data.into_val(env),
+            ),
+        ],
+    );
+}
+
+fn released_data(env: &Env, rider: i128, merchant: i128, platform: i128) -> Map<Symbol, Val> {
+    map![
+        env,
+        (Symbol::new(env, "rider_amt"), rider.into_val(env)),
+        (Symbol::new(env, "merchant_amt"), merchant.into_val(env)),
+        (Symbol::new(env, "platform_amt"), platform.into_val(env)),
+    ]
+}
+
+fn refunded_data(f: &Fixture, total: i128) -> Map<Symbol, Val> {
+    map![
+        &f.env,
+        (Symbol::new(&f.env, "funder"), f.funder.into_val(&f.env)),
+        (Symbol::new(&f.env, "total"), total.into_val(&f.env)),
+    ]
+}
+
+fn create_pending(f: &Fixture, delivery: u8, funder: &Address, token: &Address, rider_amt: i128) -> BytesN<32> {
+    let did = id(&f.env, delivery);
+    let (_, code_hash) = make_code(&f.env, delivery);
+    f.client.create_delivery(
+        &did, funder, &f.rider, &f.merchant, &f.platform, token,
+        &Split { rider: rider_amt, merchant: 2_0000000, platform: 1_0000000 }, &code_hash, &1000,
+    );
+    did
+}
+
+#[test]
+fn create_emits_created() {
+    let f = setup();
+    let env = &f.env;
+    let did = create_pending(&f, 20, &f.funder, &f.token, 5_0000000);
+    let split = Split { rider: 5_0000000, merchant: 2_0000000, platform: 1_0000000 };
+    assert_event(&f, "created", &did, map![
+        env,
+        (Symbol::new(env, "funder"), f.funder.into_val(env)),
+        (Symbol::new(env, "rider"), f.rider.into_val(env)),
+        (Symbol::new(env, "merchant"), f.merchant.into_val(env)),
+        (Symbol::new(env, "platform"), f.platform.into_val(env)),
+        (Symbol::new(env, "token"), f.token.into_val(env)),
+        (Symbol::new(env, "split"), split.into_val(env)),
+        (Symbol::new(env, "timeout_ledger"), 1000u32.into_val(env)),
+    ]);
+}
+
+#[test]
+fn fund_emits_funded() {
+    let f = setup();
+    let (did, _p) = create_funded(&f, 21, 5_0000000, 2_0000000, 1_0000000, 1000);
+    assert_event(&f, "funded", &did, map![
+        &f.env,
+        (Symbol::new(&f.env, "total"), 8_0000000i128.into_val(&f.env)),
+    ]);
+}
+
+#[test]
+fn confirm_emits_released() {
+    let f = setup();
+    let (did, preimage) = create_funded(&f, 22, 5_0000000, 2_0000000, 1_0000000, 1000);
+    f.client.confirm_delivery(&did, &preimage);
+    assert_event(&f, "released", &did, released_data(&f.env, 5_0000000, 2_0000000, 1_0000000));
+}
+
+#[test]
+fn cancel_emits_refunded() {
+    let f = setup();
+    let (did, _p) = create_funded(&f, 23, 5_0000000, 2_0000000, 1_0000000, 1000);
+    f.client.cancel(&did);
+    assert_event(&f, "refunded", &did, refunded_data(&f, 8_0000000));
+}
+
+#[test]
+fn timeout_then_resolve_emits_disputed_then_outcome() {
+    for outcome in [Outcome::Release, Outcome::Refund] {
+        let f = setup();
+        let (did, _p) = create_funded(&f, 24, 5_0000000, 2_0000000, 1_0000000, 1000);
+        f.env.ledger().with_mut(|l| l.sequence_number = 1001);
+
+        f.client.timeout(&did);
+        assert_event(&f, "disputed", &did, map![
+            &f.env,
+            (Symbol::new(&f.env, "timeout_ledger"), 1000u32.into_val(&f.env)),
+        ]);
+
+        f.client.resolve(&did, &outcome);
+        match outcome {
+            Outcome::Release => assert_event(
+                &f, "released", &did, released_data(&f.env, 5_0000000, 2_0000000, 1_0000000),
+            ),
+            Outcome::Refund => assert_event(&f, "refunded", &did, refunded_data(&f, 8_0000000)),
+        }
+    }
+}
+
+#[test]
+fn rejected_call_emits_no_event() {
+    let f = setup();
+    let (did, _p) = create_funded(&f, 25, 5_0000000, 0, 0, 1000);
+    let (bad_preimage, _) = make_code(&f.env, 99);
+    assert!(f.client.try_confirm_delivery(&did, &bad_preimage).is_err());
+    assert_eq!(f.env.events().all().events().len(), 0);
+}
+
+// --- Batch funding ---
+
+// The whole batch was rejected: every delivery is still Pending and no money moved.
+fn assert_nothing_funded(f: &Fixture, pending: &[&BytesN<32>], funder_balance: i128) {
+    for did in pending {
+        assert_eq!(f.client.get_delivery(did).status, Status::Pending);
+    }
+    assert_eq!(f.token_client.balance(&f.funder), funder_balance);
+    assert_eq!(f.token_client.balance(&f.client.address), 0);
+}
+
+#[test]
+fn fund_batch_funds_all_with_one_event_each() {
+    let f = setup();
+    let env = &f.env;
+    let a = create_pending(&f, 30, &f.funder, &f.token, 5_0000000);
+    let b = create_pending(&f, 31, &f.funder, &f.token, 7_0000000);
+    f.token_admin.mint(&f.funder, &20_0000000);
+
+    f.client.fund_batch(&vec![env, a.clone(), b.clone()]);
+
+    let funded = |did: &BytesN<32>, total: i128| -> (Address, Vec<Val>, Val) {
+        (
+            f.client.address.clone(),
+            (Symbol::new(env, "rundrop"), Symbol::new(env, "funded"), did.clone()).into_val(env),
+            map![env, (Symbol::new(env, "total"), total)].into_val(env),
+        )
+    };
+    assert_eq!(
+        env.events().all().filter_by_contract(&f.client.address),
+        vec![env, funded(&a, 8_0000000), funded(&b, 10_0000000)],
+    );
+    assert_eq!(f.client.get_delivery(&a).status, Status::Funded);
+    assert_eq!(f.client.get_delivery(&b).status, Status::Funded);
+    assert_eq!(f.token_client.balance(&f.funder), 2_0000000);
+    assert_eq!(f.token_client.balance(&f.client.address), 18_0000000);
+}
+
+#[test]
+fn batch_funded_delivery_settles_normally() {
+    let f = setup();
+    let a = create_pending(&f, 32, &f.funder, &f.token, 5_0000000);
+    let b = create_pending(&f, 33, &f.funder, &f.token, 5_0000000);
+    f.token_admin.mint(&f.funder, &16_0000000);
+    f.client.fund_batch(&vec![&f.env, a.clone(), b.clone()]);
+
+    f.client.confirm_delivery(&a, &make_code(&f.env, 32).0);
+    f.client.cancel(&b);
+
+    assert_eq!(f.token_client.balance(&f.rider), 5_0000000);
+    assert_eq!(f.token_client.balance(&f.funder), 8_0000000);
+    assert_eq!(f.token_client.balance(&f.client.address), 0);
+}
+
+#[test]
+fn fund_batch_needs_only_one_funder_signature() {
+    let f = setup();
+    let env = &f.env;
+    let a = create_pending(&f, 34, &f.funder, &f.token, 5_0000000);
+    let b = create_pending(&f, 35, &f.funder, &f.token, 5_0000000);
+    f.token_admin.mint(&f.funder, &16_0000000);
+    let ids = vec![env, a.clone(), b.clone()];
+    let sign_as = |signer: &Address| {
+        f.client
+            .mock_auths(&[MockAuth {
+                address: signer,
+                invoke: &MockAuthInvoke {
+                    contract: &f.client.address,
+                    fn_name: "fund_batch",
+                    args: (ids.clone(),).into_val(env),
+                    sub_invokes: &[MockAuthInvoke {
+                        contract: &f.token,
+                        fn_name: "transfer",
+                        args: (f.funder.clone(), f.client.address.clone(), 16_0000000i128).into_val(env),
+                        sub_invokes: &[],
+                    }],
+                },
+            }])
+            .try_fund_batch(&ids)
+    };
+
+    assert!(sign_as(&f.rider).is_err());
+    assert_nothing_funded(&f, &[&a, &b], 16_0000000);
+
+    assert_eq!(sign_as(&f.funder), Ok(Ok(())));
+    assert_eq!(f.token_client.balance(&f.client.address), 16_0000000);
+}
+
+#[test]
+fn fund_batch_reverts_if_one_delivery_is_bad() {
+    let f = setup();
+    let env = &f.env;
+    let good = create_pending(&f, 36, &f.funder, &f.token, 5_0000000);
+    f.token_admin.mint(&f.funder, &100_0000000);
+
+    let missing = id(env, 200);
+    let other_funder = create_pending(&f, 37, &f.merchant, &f.token, 5_0000000);
+    let other_token = env.register_stellar_asset_contract_v2(f.admin.clone()).address();
+    let other_token = create_pending(&f, 38, &f.funder, &other_token, 5_0000000);
+    // The good delivery itself, a second time.
+    let duplicate = good.clone();
+
+    for (bad, err) in [
+        (missing, Error::DeliveryNotFound),
+        (other_funder, Error::BatchMismatch),
+        (other_token, Error::BatchMismatch),
+        (duplicate, Error::InvalidStatus),
+    ] {
+        let res = f.client.try_fund_batch(&vec![env, good.clone(), bad]);
+        assert_eq!(res, Err(Ok(err)));
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_nothing_funded(&f, &[&good], 100_0000000);
+    }
+}
+
+#[test]
+fn fund_batch_reverts_if_balance_is_short() {
+    let f = setup();
+    let a = create_pending(&f, 39, &f.funder, &f.token, 5_0000000);
+    let b = create_pending(&f, 40, &f.funder, &f.token, 5_0000000);
+    // Enough for one delivery, not both.
+    f.token_admin.mint(&f.funder, &8_0000000);
+    assert!(f.client.try_fund_batch(&vec![&f.env, a.clone(), b.clone()]).is_err());
+    assert_nothing_funded(&f, &[&a, &b], 8_0000000);
+}
+
+#[test]
+fn fund_batch_rejects_empty_batch() {
+    let f = setup();
+    let res = f.client.try_fund_batch(&Vec::new(&f.env));
+    assert_eq!(res, Err(Ok(Error::EmptyBatch)));
+}
+
+// The test environment enforces the SDK's snapshot of mainnet limits (50 ledger writes
+// per transaction), so this fails if a batch this size becomes too heavy.
+#[test]
+fn fund_batch_of_40_fits_network_limits() {
+    let f = setup();
+    let mut ids = Vec::new(&f.env);
+    for n in 100..140 {
+        ids.push_back(create_pending(&f, n, &f.funder, &f.token, 5_0000000));
+    }
+    f.token_admin.mint(&f.funder, &320_0000000);
+    f.client.fund_batch(&ids);
+    assert_eq!(f.token_client.balance(&f.client.address), 320_0000000);
 }

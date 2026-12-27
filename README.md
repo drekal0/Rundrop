@@ -14,7 +14,7 @@ Built for the Stellar Instaward program.
 
 | Path | What it is | Status |
 |---|---|---|
-| [`rundrop-escrow/`](./rundrop-escrow) | The Soroban escrow contract (Rust). The settlement core. | ✅ 12 tests green |
+| [`rundrop-escrow/`](./rundrop-escrow) | The Soroban escrow contract (Rust). The settlement core. | ✅ 25 tests green |
 | [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): mints codes, serves QR, mirrors status. Never retains the preimage. | ✅ 9 tests green |
 
 The frontend (funder / rider / payout surfaces) lands next and points at the

@@ -7,7 +7,8 @@
 //! it moves the escrow to a locked `Disputed` state for platform resolution.
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, token, Address, Bytes, BytesN, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Bytes,
+    BytesN, Env, Vec,
 };
 
 #[contracterror]
@@ -22,6 +23,8 @@ pub enum Error {
     InvalidAmount = 6,
     InvalidCode = 7,
     NotTimedOut = 8,
+    EmptyBatch = 9,
+    BatchMismatch = 10,
 }
 
 #[contracttype]
@@ -76,6 +79,58 @@ pub enum DataKey {
     Delivery(BytesN<32>),
 }
 
+// Events: one per state change. Topics are ("rundrop", <name>, delivery_id), so an
+// indexer can filter by event or by delivery. The data is a map keyed by field name.
+
+/// A delivery was registered. No money has moved yet.
+#[contractevent(topics = ["rundrop", "created"])]
+pub struct Created {
+    #[topic]
+    pub delivery_id: BytesN<32>,
+    pub funder: Address,
+    pub rider: Address,
+    pub merchant: Address,
+    pub platform: Address,
+    pub token: Address,
+    pub split: Split,
+    pub timeout_ledger: u32,
+}
+
+/// The payment is locked in the contract. Batch funding emits one per delivery.
+#[contractevent(topics = ["rundrop", "funded"])]
+pub struct Funded {
+    #[topic]
+    pub delivery_id: BytesN<32>,
+    pub total: i128,
+}
+
+/// The split was paid out, by a valid code or by the admin resolving a dispute.
+#[contractevent(topics = ["rundrop", "released"])]
+pub struct Released {
+    #[topic]
+    pub delivery_id: BytesN<32>,
+    pub rider_amt: i128,
+    pub merchant_amt: i128,
+    pub platform_amt: i128,
+}
+
+/// The funder got the money back, by cancelling or by the admin resolving a dispute.
+#[contractevent(topics = ["rundrop", "refunded"])]
+pub struct Refunded {
+    #[topic]
+    pub delivery_id: BytesN<32>,
+    pub funder: Address,
+    pub total: i128,
+}
+
+/// The delivery passed its cutoff and is locked until the admin resolves it.
+#[contractevent(topics = ["rundrop", "disputed"])]
+pub struct Disputed {
+    #[topic]
+    pub delivery_id: BytesN<32>,
+    pub timeout_ledger: u32,
+}
+
 #[contract]
 pub struct RundropEscrow;
 
@@ -101,7 +156,7 @@ impl RundropEscrow {
         code_hash: BytesN<32>,
         timeout_ledger: u32,
     ) -> Result<(), Error> {
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         if env.storage().persistent().has(&key) {
             return Err(Error::DeliveryExists);
         }
@@ -120,11 +175,22 @@ impl RundropEscrow {
             status: Status::Pending,
         };
         env.storage().persistent().set(&key, &d);
+        Created {
+            delivery_id,
+            funder: d.funder,
+            rider: d.rider,
+            merchant: d.merchant,
+            platform: d.platform,
+            token: d.token,
+            split: d.split,
+            timeout_ledger: d.timeout_ledger,
+        }
+        .publish(&env);
         Ok(())
     }
 
     pub fn fund(env: Env, delivery_id: BytesN<32>) -> Result<(), Error> {
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         let mut d: Delivery = env
             .storage()
             .persistent()
@@ -141,6 +207,50 @@ impl RundropEscrow {
         );
         d.status = Status::Funded;
         env.storage().persistent().set(&key, &d);
+        Funded {
+            delivery_id,
+            total: d.split.total(),
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Funds many deliveries with one signature and one combined transfer.
+    ///
+    /// All or nothing: if any delivery can't be funded, none are. Every delivery must
+    /// have the same funder and token. A repeated id is rejected, because the first
+    /// occurrence has already moved it out of `Pending`.
+    pub fn fund_batch(env: Env, delivery_ids: Vec<BytesN<32>>) -> Result<(), Error> {
+        let first_id = delivery_ids.first().ok_or(Error::EmptyBatch)?;
+        let first = Self::get_delivery(env.clone(), first_id)?;
+        first.funder.require_auth();
+
+        let mut batch_total: i128 = 0;
+        for delivery_id in delivery_ids.iter() {
+            let key = DataKey::Delivery(delivery_id.clone());
+            let mut d: Delivery = env
+                .storage()
+                .persistent()
+                .get(&key)
+                .ok_or(Error::DeliveryNotFound)?;
+            if d.status != Status::Pending {
+                return Err(Error::InvalidStatus);
+            }
+            if d.funder != first.funder || d.token != first.token {
+                return Err(Error::BatchMismatch);
+            }
+            let total = d.split.total();
+            batch_total += total;
+            d.status = Status::Funded;
+            env.storage().persistent().set(&key, &d);
+            Funded { delivery_id, total }.publish(&env);
+        }
+
+        token::TokenClient::new(&env, &first.token).transfer(
+            &first.funder,
+            &env.current_contract_address(),
+            &batch_total,
+        );
         Ok(())
     }
 
@@ -149,7 +259,7 @@ impl RundropEscrow {
         delivery_id: BytesN<32>,
         preimage: Bytes,
     ) -> Result<(), Error> {
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         let mut d: Delivery = env
             .storage()
             .persistent()
@@ -166,11 +276,12 @@ impl RundropEscrow {
         Self::pay_split(&env, &d);
         d.status = Status::Released;
         env.storage().persistent().set(&key, &d);
+        Self::publish_released(&env, delivery_id, &d);
         Ok(())
     }
 
     pub fn cancel(env: Env, delivery_id: BytesN<32>) -> Result<(), Error> {
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         let mut d: Delivery = env
             .storage()
             .persistent()
@@ -183,11 +294,12 @@ impl RundropEscrow {
         Self::refund(&env, &d);
         d.status = Status::Refunded;
         env.storage().persistent().set(&key, &d);
+        Self::publish_refunded(&env, delivery_id, &d);
         Ok(())
     }
 
     pub fn timeout(env: Env, delivery_id: BytesN<32>) -> Result<(), Error> {
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         let mut d: Delivery = env
             .storage()
             .persistent()
@@ -201,6 +313,11 @@ impl RundropEscrow {
         }
         d.status = Status::Disputed;
         env.storage().persistent().set(&key, &d);
+        Disputed {
+            delivery_id,
+            timeout_ledger: d.timeout_ledger,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -211,7 +328,7 @@ impl RundropEscrow {
             .get(&DataKey::Admin)
             .ok_or(Error::NotInitialized)?;
         admin.require_auth();
-        let key = DataKey::Delivery(delivery_id);
+        let key = DataKey::Delivery(delivery_id.clone());
         let mut d: Delivery = env
             .storage()
             .persistent()
@@ -224,10 +341,12 @@ impl RundropEscrow {
             Outcome::Release => {
                 Self::pay_split(&env, &d);
                 d.status = Status::Released;
+                Self::publish_released(&env, delivery_id, &d);
             }
             Outcome::Refund => {
                 Self::refund(&env, &d);
                 d.status = Status::Refunded;
+                Self::publish_refunded(&env, delivery_id, &d);
             }
         }
         env.storage().persistent().set(&key, &d);
@@ -270,6 +389,25 @@ impl RundropEscrow {
             &d.funder,
             &d.split.total(),
         );
+    }
+
+    fn publish_released(env: &Env, delivery_id: BytesN<32>, d: &Delivery) {
+        Released {
+            delivery_id,
+            rider_amt: d.split.rider,
+            merchant_amt: d.split.merchant,
+            platform_amt: d.split.platform,
+        }
+        .publish(env);
+    }
+
+    fn publish_refunded(env: &Env, delivery_id: BytesN<32>, d: &Delivery) {
+        Refunded {
+            delivery_id,
+            funder: d.funder.clone(),
+            total: d.split.total(),
+        }
+        .publish(env);
     }
 }
 

@@ -51,6 +51,7 @@ only the platform admin can resolve. This removes the incentive to game the cloc
 | `init(admin)` | — (once) | Sets the platform admin that can resolve disputes. |
 | `create_delivery(id, funder, rider, merchant, platform, token, split, code_hash, timeout_ledger)` | — | Registers the hashlock and payout split. Moves no money. |
 | `fund(id)` | funder | Pulls `split.total()` of `token` into the contract. `Pending → Funded`. |
+| `fund_batch(ids)` | funder | Funds many deliveries with one signature and one combined transfer. All or nothing. |
 | `confirm_delivery(id, preimage)` | rider | If `sha256(preimage) == code_hash`, splits the USDC atomically. `Funded → Released`. |
 | `cancel(id)` | funder | Refunds the funder while still `Funded`. `Funded → Refunded`. |
 | `timeout(id)` | anyone | After `timeout_ledger`, locks the escrow. `Funded → Disputed`. No money moves. |
@@ -62,6 +63,29 @@ so `1_0000000` = 1 USDC). `confirm_delivery` requires **both** the rider's
 signature and a valid preimage, so a leaked hash alone can't release funds and no
 third party can front-run the rider.
 
+### Batch funding
+
+`fund_batch` either funds every delivery in the list or none of them. All deliveries
+must share the same funder and token, and an id can't appear twice. A batch of 40 is
+covered by a test that runs under the SDK's snapshot of mainnet limits.
+
+### Events
+
+Every state change emits one event, so an off-chain service can follow a delivery
+without polling. The topics are `("rundrop", <name>, delivery_id)`, and the data is a
+map keyed by field name.
+
+| Event | Emitted by | Data |
+|---|---|---|
+| `created` | `create_delivery` | `funder`, `rider`, `merchant`, `platform`, `token`, `split`, `timeout_ledger` |
+| `funded` | `fund`, `fund_batch` (one per delivery) | `total` |
+| `released` | `confirm_delivery`, `resolve(Release)` | `rider_amt`, `merchant_amt`, `platform_amt` |
+| `refunded` | `cancel`, `resolve(Refund)` | `funder`, `total` |
+| `disputed` | `timeout` | `timeout_ledger` |
+
+A rejected call emits nothing. `create_delivery` needs no signature, so anyone can
+cause a `created` event: an indexer should ignore ids it didn't create.
+
 ### One machine, two modes
 
 Prepaid escrow and the settlement rail are the same contract. The only difference
@@ -71,7 +95,8 @@ and, on unwind, the refund always returns to that funder. No second contract.
 ### Errors
 
 `AlreadyInitialized`, `NotInitialized`, `DeliveryExists`, `DeliveryNotFound`,
-`InvalidStatus`, `InvalidAmount`, `InvalidCode`, `NotTimedOut`.
+`InvalidStatus`, `InvalidAmount`, `InvalidCode`, `NotTimedOut`, `EmptyBatch`,
+`BatchMismatch` (a batch mixes funders or tokens).
 
 ## Build, test, deploy
 
