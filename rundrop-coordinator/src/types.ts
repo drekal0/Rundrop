@@ -31,6 +31,9 @@ export interface Delivery {
   codeHash: string; // 32-byte hex = sha256(preimage). Public — safe to store/expose.
   timeoutLedger: number;
   status: DeliveryStatus;
+  pickup?: string;
+  dropoff?: string;
+  stage?: import("@prisma/client").Stage;
   package?: string; // free-form off-chain metadata (contents, address label…)
   receiverContact?: string; // WHERE the code was sent, never the code itself
   createdAt: string;

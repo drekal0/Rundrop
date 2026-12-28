@@ -15,10 +15,28 @@ Built for the Stellar Instaward program.
 | Path | What it is | Status |
 |---|---|---|
 | [`rundrop-escrow/`](./rundrop-escrow) | The Soroban escrow contract (Rust). The settlement core. | ✅ 12 tests green |
-| [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): mints codes, serves QR, mirrors status. Never retains the preimage. | ✅ 9 tests green |
+| [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): mints codes, serves QR, mirrors status. Never retains the preimage. | ✅ 10 tests green |
 
 The frontend (funder / rider / payout surfaces) lands next and points at the
 coordinator's API and the deployed contract.
+
+## Backend setup
+
+Use Node 24 and a dedicated PostgreSQL database. Set DATABASE_URL in
+`rundrop-coordinator/.env` to your local connection string. Leave Stellar
+settings unset for the local demo. From the repository root run
+
+```sh
+cd rundrop-coordinator
+npm ci
+npm run db:deploy
+npm run build
+npm start
+```
+
+Check [readiness](http://127.0.0.1:8787/readyz) and [Swagger](http://127.0.0.1:8787/docs/).
+See the [API guide](rundrop-coordinator/README.md) and [operations guide](OPERATIONS.md)
+for testnet, Docker and staging settings.
 
 ## How the pieces fit
 

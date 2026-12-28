@@ -1,0 +1,5 @@
+**
+!rundrop-coordinator/package*.json
+!rundrop-coordinator/tsconfig.json
+!rundrop-coordinator/prisma/**
+!rundrop-coordinator/src/**

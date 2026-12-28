@@ -1,21 +1,30 @@
-import { Delivery, DeliveryStatus } from "./types";
+import { Delivery } from "./types";
 
 /**
  * Persistence for delivery metadata + status mirror. There is deliberately no
  * method to store or read a preimage — the code never touches this store.
- * Swap InMemoryStore for a SQLite/Postgres impl behind the same interface.
+ * InMemoryStore is for isolated tests only.
  */
+export type Filter = {
+  funder?: string;
+  rider?: string;
+  platform?: string;
+  OR?: Array<{ funder: string } | { rider: string } | { platform: string }>;
+};
 export interface DeliveryStore {
-  create(d: Delivery): Promise<void>;
+  create(
+    d: Delivery,
+    dispatch?: import("./channels").Dispatch,
+  ): Promise<void | boolean>;
   get(id: string): Promise<Delivery | undefined>;
-  setStatus(id: string, status: DeliveryStatus, at?: string): Promise<Delivery | undefined>;
-  list(): Promise<Delivery[]>;
+
+  list(skip?: number, take?: number, filter?: Filter): Promise<Delivery[]>;
 }
 
 export class InMemoryStore implements DeliveryStore {
   private map = new Map<string, Delivery>();
 
-  async create(d: Delivery): Promise<void> {
+  async create(d: Delivery): Promise<void | boolean> {
     if (this.map.has(d.id)) throw new Error("delivery exists");
     this.map.set(d.id, d);
   }
@@ -24,17 +33,13 @@ export class InMemoryStore implements DeliveryStore {
     return this.map.get(id);
   }
 
-  async setStatus(id: string, status: DeliveryStatus, at?: string): Promise<Delivery | undefined> {
-    const d = this.map.get(id);
-    if (!d) return undefined;
-    d.status = status;
-    if (status === "funded") d.fundedAt = at ?? new Date().toISOString();
-    if (status === "released" || status === "refunded") d.settledAt = at ?? new Date().toISOString();
-    this.map.set(id, d);
-    return d;
-  }
-
-  async list(): Promise<Delivery[]> {
-    return [...this.map.values()];
+  async list(skip = 0, take = 25, filter: Filter = {}): Promise<Delivery[]> {
+    return [...this.map.values()]
+      .filter((d) =>
+        (filter.OR ?? [filter]).some((f) =>
+          Object.entries(f).every(([k, v]) => d[k as keyof Delivery] === v),
+        ),
+      )
+      .slice(skip, skip + take);
   }
 }

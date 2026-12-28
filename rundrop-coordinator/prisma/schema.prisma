@@ -1,0 +1,209 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  RIDER
+  ADMIN
+}
+
+enum Status {
+  created
+  funded
+  released
+  refunded
+  disputed
+}
+
+model Account {
+  verifiedAt      DateTime?
+  tokens          EmailToken[]
+  suspendedAt     DateTime?
+  application     RiderApplication @default(NONE)
+  appliedAt       DateTime?
+  reviewFeedback  String?
+  notifications   Notification[]
+  id              String           @id @default(uuid())
+  email           String           @unique
+  passwordHash    String
+  name            String?
+  phone           String?
+  challenge       String?
+  challengeExpiry DateTime?
+  role            Role             @default(USER)
+  wallet          String?          @unique
+  sessions        Session[]
+  owned           Delivery[]       @relation("owner")
+  assigned        Delivery[]       @relation("assigned")
+  createdAt       DateTime         @default(now())
+}
+
+model Session {
+  digest    String   @id
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@index([accountId])
+}
+
+enum Stage {
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+}
+
+model Delivery {
+  report          String?
+  reportedAt      DateTime?
+  reportedBy      String?
+  response        String?
+  reviewedAt      DateTime?
+  notifications   Notification[]
+  updates         ReceiverUpdate[]
+  codeChannel     String              @default("manual")
+  escrowContract  String?
+  checkedLedger   Int?
+  registered      Boolean             @default(false)
+  transactions    EscrowTransaction[]
+  id              String              @id
+  ownerId         String
+  owner           Account             @relation("owner", fields: [ownerId], references: [id])
+  riderId         String
+  assigned        Account             @relation("assigned", fields: [riderId], references: [id])
+  funder          String
+  rider           String
+  merchant        String
+  platform        String
+  token           String
+  split           Json
+  codeHash        String
+  timeoutLedger   BigInt
+  status          Status              @default(created)
+  package         String?
+  pickup          String?
+  dropoff         String?
+  stage           Stage               @default(ASSIGNED)
+  pickedUpAt      DateTime?
+  departedAt      DateTime?
+  deliveredAt     DateTime?
+  receiverContact String?
+  createdAt       DateTime            @default(now())
+  fundedAt        DateTime?
+  settledAt       DateTime?
+
+  @@index([ownerId, createdAt])
+  @@index([riderId, createdAt])
+}
+
+model EscrowTransaction {
+  hash       String   @id
+  deliveryId String
+  delivery   Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  actorId    String
+  signer     String
+  action     String
+  state      String   @default("prepared")
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([deliveryId, createdAt])
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  accountId  String
+  account    Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  deliveryId String
+  delivery   Delivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  event      String
+  createdAt  DateTime  @default(now())
+  readAt     DateTime?
+
+  @@unique([accountId, deliveryId, event])
+  @@index([accountId, createdAt])
+}
+
+model ReceiverUpdate {
+  id         String   @id @default(uuid())
+  deliveryId String
+  delivery   Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  event      String
+  attempts   Int      @default(0)
+  state      String   @default("queued")
+  due        DateTime @default(now())
+
+  @@unique([deliveryId, event])
+  @@index([state, due])
+}
+
+enum RiderApplication {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AdminLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  target    String
+  action    String
+  reason    String
+  hash      String?
+  createdAt DateTime @default(now())
+
+  @@index([target, createdAt])
+  @@index([createdAt])
+}
+
+model EmailToken {
+  digest    String   @id
+  purpose   String
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@unique([accountId, purpose])
+  @@index([expiresAt])
+}
+
+model RequestWindow {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Worker {
+  name String @id
+  lease DateTime @default(now())
+  lastSuccess DateTime?
+  failures Int @default(0)
+  runs Int @default(0)
+  cursor String @default("")
+  latestLedger Int?
+}
+
+model ChainEvent {
+  contract String
+  eventId String
+  deliveryId String
+  ledger Int
+  action String
+  hash String
+  state String @default("pending")
+  due DateTime @default(now())
+  attempts Int @default(0)
+  @@id([contract, eventId])
+  @@index([contract, state, due])
+}

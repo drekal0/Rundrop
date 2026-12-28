@@ -9,14 +9,20 @@ const valid = {
   merchant: "GMERCHANT",
   platform: "GPLATFORM",
   token: "CUSDC",
-  split: { rider: "24_0000000".replace("_", ""), merchant: "3_2000000".replace("_", ""), platform: "8000000" },
+  split: {
+    rider: "24_0000000".replace("_", ""),
+    merchant: "3_2000000".replace("_", ""),
+    platform: "8000000",
+  },
   timeoutLedger: 1000,
   package: "1x parcel",
   receiverContact: "+2348000000000",
 };
 
+let store: InMemoryStore;
 function makeApp() {
-  return createApp(new InMemoryStore(), { channel: { send: async () => {} } });
+  store = new InMemoryStore();
+  return createApp(async () => ({ store, role: "USER" }));
 }
 
 describe("coordinator API", () => {
@@ -55,18 +61,27 @@ describe("coordinator API", () => {
     const created = (await request(app).post("/deliveries").send(valid)).body;
     const id = created.delivery.id;
 
-    const okHex = await request(app).post(`/deliveries/${id}/verify`).send({ preimage: created.code.preimageHex });
+    app = createApp(async () => ({ store, role: "RIDER" }));
+    const okHex = await request(app)
+      .post(`/deliveries/${id}/verify`)
+      .send({ preimage: created.code.preimageHex });
     expect(okHex.body.valid).toBe(true);
 
-    const okQr = await request(app).post(`/deliveries/${id}/verify`).send({ preimage: created.code.qrPayload });
+    const okQr = await request(app)
+      .post(`/deliveries/${id}/verify`)
+      .send({ preimage: created.code.qrPayload });
     expect(okQr.body.valid).toBe(true);
 
-    const bad = await request(app).post(`/deliveries/${id}/verify`).send({ preimage: "00".repeat(16) });
+    const bad = await request(app)
+      .post(`/deliveries/${id}/verify`)
+      .send({ preimage: "00".repeat(16) });
     expect(bad.body.valid).toBe(false);
   });
 
   it("rejects invalid create bodies", async () => {
-    const noRider = await request(app).post("/deliveries").send({ ...valid, rider: "" });
+    const noRider = await request(app)
+      .post("/deliveries")
+      .send({ ...valid, rider: "" });
     expect(noRider.status).toBe(400);
 
     const zeroRider = await request(app)
@@ -74,22 +89,16 @@ describe("coordinator API", () => {
       .send({ ...valid, split: { rider: "0", merchant: "1", platform: "0" } });
     expect(zeroRider.status).toBe(400);
 
-    const badTimeout = await request(app).post("/deliveries").send({ ...valid, timeoutLedger: 0 });
+    const badTimeout = await request(app)
+      .post("/deliveries")
+      .send({ ...valid, timeoutLedger: 0 });
     expect(badTimeout.status).toBe(400);
   });
 
-  it("mirrors status transitions", async () => {
-    const created = (await request(app).post("/deliveries").send(valid)).body;
-    const id = created.delivery.id;
-
-    const funded = await request(app).patch(`/deliveries/${id}/status`).send({ status: "funded" });
-    expect(funded.body.delivery.status).toBe("funded");
-    expect(funded.body.delivery.fundedAt).toBeTruthy();
-
-    const bad = await request(app).patch(`/deliveries/${id}/status`).send({ status: "bogus" });
-    expect(bad.status).toBe(400);
-
-    const got = await request(app).get(`/deliveries/${id}`);
-    expect(got.body.delivery.status).toBe("funded");
+  it("blocks client status writes", async () => {
+    await request(app)
+      .patch("/deliveries/id/status")
+      .send({ status: "released" })
+      .expect(404);
   });
 });
