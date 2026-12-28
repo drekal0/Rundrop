@@ -16,6 +16,9 @@ const valid = {
   },
   timeoutLedger: 1000,
   package: "1x parcel",
+  receiverType: "other",
+  receiverName: "Sam",
+  receiverChannel: "sms",
   receiverContact: "+2348000000000",
 };
 
@@ -31,13 +34,14 @@ describe("coordinator API", () => {
     app = makeApp();
   });
 
-  it("creates a delivery and returns the code exactly once", async () => {
+  it("creates a delivery and withholds the code", async () => {
     const res = await request(app).post("/deliveries").send(valid);
     expect(res.status).toBe(201);
     expect(res.body.delivery.id).toMatch(/^[0-9a-f]{64}$/);
     expect(res.body.delivery.codeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(res.body.delivery.status).toBe("created");
-    expect(res.body.code.qrDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(res.body.code).toBeUndefined();
+    expect(res.body.delivery.receiverContact).toBeUndefined();
     // onchain args mirror the delivery
     expect(res.body.onchain.code_hash).toBe(res.body.delivery.codeHash);
     expect(res.body.onchain.split).toEqual(valid.split);
@@ -51,27 +55,30 @@ describe("coordinator API", () => {
     const list = await request(app).get("/deliveries");
     const blob = JSON.stringify(one.body) + JSON.stringify(list.body);
 
-    // The preimage from creation must not resurface anywhere in stored/read data.
-    expect(blob).not.toContain(created.code.preimageHex);
-    expect(blob).not.toContain(created.code.preimageB64url);
-    expect(one.body.delivery).not.toHaveProperty("preimage");
+    expect(blob).not.toContain("preimage");
   });
-
-  it("verifies a correct code and rejects a wrong one", async () => {
-    const created = (await request(app).post("/deliveries").send(valid)).body;
-    const id = created.delivery.id;
-
+  it("uses only profile details for myself", async () => {
+    const { receiverContact, receiverName, ...body } = valid;
+    const self = { ...body, receiverType: "myself" };
+    const app = createApp(async () => ({
+      store,
+      role: "USER",
+      profile: { name: "Sam", phone: receiverContact, email: "me@example.org" },
+    }));
+    await request(app)
+      .post("/deliveries")
+      .send({ ...self, receiverContact })
+      .expect(400);
+    await request(app).post("/deliveries").send(self).expect(201);
+    await request(app)
+      .post("/deliveries")
+      .send({ ...valid, receiverChannel: "email" })
+      .expect(400);
+  });
+  it("rejects a wrong code", async () => {
+    const id = (await request(app).post("/deliveries").send(valid)).body
+      .delivery.id;
     app = createApp(async () => ({ store, role: "RIDER" }));
-    const okHex = await request(app)
-      .post(`/deliveries/${id}/verify`)
-      .send({ preimage: created.code.preimageHex });
-    expect(okHex.body.valid).toBe(true);
-
-    const okQr = await request(app)
-      .post(`/deliveries/${id}/verify`)
-      .send({ preimage: created.code.qrPayload });
-    expect(okQr.body.valid).toBe(true);
-
     const bad = await request(app)
       .post(`/deliveries/${id}/verify`)
       .send({ preimage: "00".repeat(16) });

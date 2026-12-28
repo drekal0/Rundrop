@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import "dotenv/config";
+import { codeKey, flushCodes } from "./codes";
 import { creatorAddress } from "./registration";
 import { startIndexer, indexHealth } from "./indexer";
 import { schedule } from "./jobs";
@@ -94,6 +95,8 @@ class DashboardController {
         ownerId: account.role === "ADMIN",
         riderId: account.role === "ADMIN",
         codeChannel: true,
+        receiverType: true,
+        codeState: true,
         updates:
           account.role !== "RIDER"
             ? { select: { event: true, state: true } }
@@ -160,6 +163,7 @@ class DashboardController {
 class CoordinatorModule {}
 async function bootstrap() {
   const channels = mode();
+  if (channels) codeKey();
   if (verificationRequired() && !mailReady())
     throw Error("Email verification requires configured Resend delivery");
   if (config) {
@@ -203,6 +207,7 @@ async function bootstrap() {
     ],
     throttle(90),
   );
+  app.use("/riders", throttle(30));
   app.use(
     ["/deliveries", "/escrow", "/cases", "/admin", "/profile"],
     throttle(300),
@@ -217,6 +222,7 @@ async function bootstrap() {
         store: postgresStore(actor),
         role: actor.role,
         wallet: actor.wallet,
+        profile: actor,
       };
     }),
   );
@@ -225,6 +231,7 @@ async function bootstrap() {
     process.env.HOST || "127.0.0.1",
   );
   if (channels) startUpdates();
+  if (channels && config) schedule("receiver_codes", 5, () => flushCodes());
   if (config) {
     startReconciliation(config.contract);
     startIndexer(config.contract);

@@ -20,7 +20,7 @@ export function scope(actor: Actor) {
   }
 }
 function view(row: Row): Delivery {
-  const { ownerId, riderId, receiverContact, ...fields } = row;
+  const { ownerId, riderId, receiverContact, receiverName, ...fields } = row;
   return {
     ...fields,
     split: row.split as unknown as Split,
@@ -59,7 +59,7 @@ export function postgresStore(actor: Actor) {
         async (tx) => {
           const active = await tx.$queryRaw<
             { id: string }[]
-          >`SELECT id FROM "Account" WHERE "suspendedAt" IS NULL AND ((id=${actor.id} AND role='USER') OR (id=${rider.id} AND role='RIDER')) ORDER BY id FOR UPDATE`;
+          >`SELECT id FROM "Account" WHERE "suspendedAt" IS NULL AND ((id=${actor.id} AND role='USER') OR (id=${rider.id} AND wallet=${d.rider} AND role='RIDER')) ORDER BY id FOR UPDATE`;
           if (active.length !== 2)
             throw new BadRequestException("Account unavailable");
           if (dispatch.send) {
@@ -100,7 +100,10 @@ export function postgresStore(actor: Actor) {
             },
           });
           await notify(tx, row, "ASSIGNED");
-          await dispatch.send?.();
+          if (dispatch.salt)
+            await tx.pendingCode.create({
+              data: { deliveryId: d.id, salt: dispatch.salt },
+            });
         },
         { timeout: 10000 },
       );

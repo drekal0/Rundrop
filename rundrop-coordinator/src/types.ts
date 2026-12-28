@@ -35,6 +35,9 @@ export interface Delivery {
   dropoff?: string;
   stage?: import("@prisma/client").Stage;
   package?: string; // free-form off-chain metadata (contents, address label…)
+  receiverType?: string | null;
+  receiverName?: string | null;
+  codeState?: string;
   receiverContact?: string; // WHERE the code was sent, never the code itself
   createdAt: string;
   fundedAt?: string;
@@ -52,20 +55,4 @@ export interface CreateDeliveryArgs {
   split: Split;
   code_hash: string; // hex
   timeout_ledger: number;
-}
-
-/**
- * The delivery code, returned exactly ONCE at creation time so the caller can
- * hand it to the receiver. The coordinator does not persist any of this.
- *
- * Wire rule: the preimage is 16 raw bytes. `preimageHex` / `preimageB64url`
- * encode those exact bytes; both the contract and this service hash the RAW
- * BYTES, never the encoded string. The rider app decodes back to bytes before
- * submitting `confirm_delivery`.
- */
-export interface DeliveryCode {
-  preimageHex: string;
-  preimageB64url: string;
-  qrPayload: string; // "rundrop:<id>:<preimageB64url>"
-  qrDataUrl: string; // PNG data URL of qrPayload
 }

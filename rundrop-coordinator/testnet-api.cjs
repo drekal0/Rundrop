@@ -1,3 +1,6 @@
+process.env.RECEIVER_CODE_KEY = require("node:crypto")
+  .randomBytes(32)
+  .toString("hex");
 // Child process for testnet-flow only. Replace outbound email, never Stellar.
 if (!process.send || process.env.E2E_TESTNET !== "yes")
   throw Error("Test runner only");

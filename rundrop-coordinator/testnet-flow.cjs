@@ -177,6 +177,9 @@ async function main() {
       merchant: String(amounts[1]),
       platform: String(amounts[2]),
     },
+    receiverType: "other",
+    receiverName: "Test",
+    receiverChannel: "email",
     receiverContact: "receiver@example.invalid",
   });
   const id = delivery.id,
@@ -196,7 +199,7 @@ async function main() {
       }),
     );
   const creation = await indexed(["created", "create"]);
-  check((await status()).registered && code);
+  check((await status()).registered && !code);
   console.log(JSON.stringify({ id, create: creation.hash }));
   async function send(key, method, args, events) {
     const source = await server.getAccount(key.publicKey());
@@ -221,6 +224,7 @@ async function main() {
   step = "fund and index";
   await send(funder, "fund", [bytes], ["fund", "funded"]);
   check((await status()).status === "funded");
+  await until(async () => !!code);
   step = "pickup and code verification";
   for (const stage of ["PICKED_UP", "IN_TRANSIT"])
     await api(path + "/progress", driver, { stage }, "PATCH");

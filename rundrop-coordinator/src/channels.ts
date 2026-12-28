@@ -4,7 +4,11 @@ import {
 } from "@nestjs/common";
 
 export type Channel = "manual" | "email" | "sms";
-export type Dispatch = { channel: Channel; send?: () => Promise<void> };
+export type Dispatch = {
+  salt?: string;
+  channel: Channel;
+  send?: () => Promise<void>;
+};
 
 export function mode(env = process.env) {
   if (env.NOTIFICATION_MODE === "provider") {

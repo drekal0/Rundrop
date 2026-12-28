@@ -5,11 +5,13 @@ tracks escrow, and maintains the notification inbox.
 
 ## Receiver code delivery and notifications
 
-The coordinator generates a random 128-bit preimage and persists only its
-SHA-256 hash. In local manual mode the creator sees the QR and hex once.
-In provider mode the code goes to the supplied receiver contact. No API
-response, inbox item, or retry job includes the code in provider mode.
-The sender supplies the address, so confirm it independently and obtain consent.
+POST /deliveries requires receiverType (myself or other) and receiverChannel
+(email or sms). For myself complete your profile name and selected contact.
+For other include receiverName and receiverContact. GET /riders?q=Ada
+returns active riders with wallets. Submit the selected wallet as rider.
+GET /deliveries/{id} exposes codeState, never the contact, name or code.
+Manual mode disables code delivery and cannot complete a real handoff.
+Run npm run build then node export-docs.cjs for the offline Swagger export.
 
 ### Configuration
 
@@ -29,12 +31,21 @@ credentials. Creation limits are 20 records per submitting account and five
 per receiver contact per rolling hour in provider mode. Add gateway abuse
 protection and recipient consent management before public access.
 
-Provider acceptance is required before committing the delivery. A rejected
-request rolls back the delivery and its alerts. A timeout or database failure
-after external acceptance can leave a message for an uncommitted record.
-Check the dashboard before retrying. An accepted response cannot guarantee
-arrival. There is no code resend or recovery. Confirm receipt before funding.
-Restrict provider logs and retention because providers process the code.
+Set RECEIVER_CODE_KEY to 32 random bytes in hex (openssl rand -hex 32)
+in your secret manager. Share the same secret across backend workers.
+Do not rotate until all pending codes drain. Losing the key prevents delivery.
+HMAC-SHA256 over a domain, ID, receiver contact and unique random salt
+produces 16 bytes. Only their SHA-256 digest goes on chain. A PendingCode
+row holds the salt until provider acceptance, expiry observed on sync,
+terminal status or retry exhaustion. Database plus key can regenerate pending
+codes. Protect backups accordingly. Unregistered rows without ledger updates
+need operator review. Never log messages or XDR. Review key custody with Dre.
+
+Only a registered, ledger-confirmed funded escrow qualifies. Recheck the
+contract before each send. The worker tries up to four times. Provider
+acceptance does not prove arrival. Ambiguous SMS retries may duplicate the
+same code. On failed delivery contact support. Never recreate a funded order.
+Without a configured contract no code is sent.
 
 ### Inbox and updates
 
@@ -150,8 +161,7 @@ Run npm test for unit tests. Run npm run db:deploy after pulling migrations.
 
 `POST /deliveries` body: `funder`, `rider`, `merchant`, `platform`, `token` (all
 Stellar addresses), `split` (`{ rider, merchant, platform }` as stroop strings,
-rider > 0), `timeoutLedger` (absolute ledger sequence), optional `package` and
-`receiverContact`. Amounts are strings, not numbers, to stay i128-safe.
+rider > 0), `timeoutLedger` (absolute ledger sequence), receiver fields above and optional `package`. Amounts are strings, not numbers, to stay i128-safe.
 
 ## Administration
 
@@ -201,7 +211,7 @@ not authorize spending. The application flow requires a linked wallet.
 
 Include pickup and dropoff together in POST /deliveries. Both are optional
 for older clients. The dashboard requires both. Assignment is fixed at creation
-because the rider wallet is also part of the escrow arguments. In a manual demo, share the one-time QR or hex privately with the receiver.
+because the rider wallet is also part of the escrow arguments. Manual mode never exposes a code.
 
 Only the assigned rider can PATCH /deliveries/:id/progress. Send stage in order
 from ASSIGNED to PICKED_UP, IN_TRANSIT and finally DELIVERED. Include preimage
@@ -258,7 +268,7 @@ from the current testnet sequence. The dashboard uses seven decimal places
 and accepts integer stroops. The operator still needs to verify the split
 manually. No platform percentage is enforced.
 
-1. Create and assign a delivery, confirm the receiver got the code, wait for
+1. Create and assign a delivery, wait for
    registration, then approve funding in Freighter. Review the token,
    recipients, expiry, total and fee. The fee limit is 1 test XLM per operation.
 2. The assigned rider can pick up and start transit only after a fresh funding

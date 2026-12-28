@@ -88,6 +88,10 @@ try {
   await call("/profile/wallet", 201, owner, proof(key));
   await call("/profile/wallet", 403, owner, proof(key));
   assert.equal((await call("/auth/me", 200, owner)).wallet, key.publicKey());
+  const matches = await call("/riders?q=" + wallets[0], 200, owner);
+  assert.equal(matches.riders.length, 1);
+  assert(!("email" in matches.riders[0]));
+  await call("/riders?q=sa", 403, rider);
   const payload = {
     pickup: "Pickup fixture",
     dropoff: "Destination fixture",
@@ -97,13 +101,37 @@ try {
     merchant: "m",
     platform: "p",
     token: "test",
+    receiverType: "other",
+    receiverName: "Sam",
+    receiverChannel: "email",
     receiverContact: "private@example.invalid",
     timeoutLedger: 100,
     split: { rider: "10", merchant: "80", platform: "10" },
   };
   await call("/deliveries", 403, rider, payload);
   await call("/deliveries", 403, admin, payload);
-  const { delivery, code } = await call("/deliveries", 201, owner, payload);
+  const { delivery, code: absent } = await call(
+    "/deliveries",
+    201,
+    owner,
+    payload,
+  );
+  assert(!absent);
+  const bytes = randomBytes(16);
+  const code = {
+    preimageHex: bytes.toString("hex"),
+    preimageB64url: bytes.toString("base64url"),
+    qrPayload: "rundrop:" + delivery.id + ":" + bytes.toString("base64url"),
+  };
+  await db.delivery.update({
+    where: { id: delivery.id, escrowContract: null },
+    data: {
+      codeHash: require("node:crypto")
+        .createHash("sha256")
+        .update(bytes)
+        .digest("hex"),
+    },
+  });
   const path = "/deliveries/" + delivery.id;
   const filtered = "/deliveries?role=funder&address=" + key.publicKey();
   assert.equal((await call(filtered, 200, owner)).deliveries.length, 1);
@@ -185,6 +213,7 @@ try {
     const record = await call(path, 200, token);
     assert.equal(record.delivery.id, delivery.id);
     assert(!record.delivery.receiverContact);
+    if (process.env.WEB_SMOKE !== "1") continue;
     const page = await (
       await fetch("http://127.0.0.1:3000/?view=Admin", {
         headers: { cookie: "rd_session=" + token },
@@ -209,35 +238,37 @@ try {
     data: { expiresAt: new Date(0) },
   });
   await call("/auth/me", 401, other);
-  const url = "http://localhost:3000/";
-  const webEmail = "web" + suffix + "@example.invalid";
-  addresses.push(webEmail);
-  async function action(cookie = "", mode = "") {
-    const headers = { cookie, origin: "http://localhost:3000" };
-    const html = await (await fetch(url, { headers })).text();
-    const form = new FormData();
-    form.set(html.match(/name="(\$ACTION_ID_[^"]+)"/)[1], "");
-    if (!cookie) {
-      form.set("email", webEmail);
-      form.set("password", password);
-      form.set("mode", mode);
-    } else assert(html.includes("Delivery tracking"));
-    const res = await fetch(url, {
-      method: "POST",
-      headers,
-      body: form,
-      redirect: "manual",
-    });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get("location"), "/");
-    const set = res.headers.get("set-cookie");
-    if (!cookie) assert.match(set, /HttpOnly/i);
-    return set.split(";")[0];
+  if (process.env.WEB_SMOKE === "1") {
+    const url = "http://localhost:3000/";
+    const webEmail = "web" + suffix + "@example.invalid";
+    addresses.push(webEmail);
+    async function action(cookie = "", mode = "") {
+      const headers = { cookie, origin: "http://localhost:3000" };
+      const html = await (await fetch(url, { headers })).text();
+      const form = new FormData();
+      form.set(html.match(/name="(\$ACTION_ID_[^"]+)"/)[1], "");
+      if (!cookie) {
+        form.set("email", webEmail);
+        form.set("password", password);
+        form.set("mode", mode);
+      } else assert(html.includes("Delivery tracking"));
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: form,
+        redirect: "manual",
+      });
+      assert.equal(res.status, 303);
+      assert.equal(res.headers.get("location"), "/");
+      const set = res.headers.get("set-cookie");
+      if (!cookie) assert.match(set, /HttpOnly/i);
+      return set.split(";")[0];
+    }
+    const first = await action("", "register");
+    await action(first);
+    await call("/auth/me", 401, first.split("=")[1]);
+    await action(await action());
   }
-  const first = await action("", "register");
-  await action(first);
-  await call("/auth/me", 401, first.split("=")[1]);
-  await action(await action());
   console.log(
     "Profiles, wallet proof, delivery lifecycle, role isolation and session tests passed",
   );

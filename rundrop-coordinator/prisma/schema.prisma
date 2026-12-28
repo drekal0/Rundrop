@@ -95,6 +95,10 @@ model Delivery {
   pickedUpAt      DateTime?
   departedAt      DateTime?
   deliveredAt     DateTime?
+  receiverName String?
+  receiverType String?
+  codeState String @default("legacy")
+  pendingCode PendingCode?
   receiverContact String?
   createdAt       DateTime            @default(now())
   fundedAt        DateTime?
@@ -206,4 +210,13 @@ model ChainEvent {
   attempts Int @default(0)
   @@id([contract, eventId])
   @@index([contract, state, due])
+}
+
+model PendingCode {
+  deliveryId String @id
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  salt String
+  attempts Int @default(0)
+  due DateTime @default(now())
+  @@index([due])
 }

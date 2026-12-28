@@ -304,7 +304,7 @@ route("get", "/deliveries/{id}", "Get delivery by 64-digit hex ID", 200);
 route(
   "post",
   "/deliveries",
-  "User only. Create a delivery and queue automatic registration when configured. Provider mode requires receiverContact. Supply both addresses or neither.",
+  "User only. Create a delivery and queue automatic registration when configured. Use myself with profile details or other with receiverName and receiverContact. A code is sent only after confirmed funding. Supply both addresses or neither.",
   201,
   {
     rider: text,
@@ -318,8 +318,11 @@ route(
     dropoff: text,
     package: text,
     receiverContact: text,
+    receiverType: actions("myself", "other"),
+    receiverChannel: actions("email", "sms"),
+    receiverName: { ...text, maxLength: 80 },
   },
-  ["pickup", "dropoff", "package", "receiverContact"],
+  ["pickup", "dropoff", "package", "receiverContact", "receiverName"],
 );
 route(
   "post",
@@ -375,7 +378,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.1.0",
+    version: "0.2.0",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -402,3 +405,451 @@ export const spec = {
   },
   paths,
 };
+
+route(
+  "get",
+  "/riders",
+  "User only. Find up to ten active riders by name prefix or exact wallet.",
+  200,
+);
+const lookup = paths["/riders"].get as any;
+lookup.parameters.push({
+  name: "q",
+  in: "query",
+  required: true,
+  schema: { ...text, minLength: 2, maxLength: 80 },
+  example: "Ada",
+});
+const obj = (properties: Fields, required?: string[]) => ({
+  type: "object",
+  properties,
+  required,
+});
+const list = (items: object) => ({ type: "array", items });
+const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
+const int = { type: "integer" },
+  bool = { type: "boolean" },
+  nullable = { ...text, nullable: true };
+const date = { ...nullable, format: "date-time" };
+const account = {
+  ...actor,
+  name: nullable,
+  phone: nullable,
+  application: text,
+  appliedAt: date,
+  reviewFeedback: nullable,
+  suspendedAt: date,
+};
+const input = (paths["/deliveries"].post as any).requestBody.content[
+  "application/json"
+];
+const props = input.schema.properties;
+input.schema.oneOf = [
+  obj({ receiverType: actions("myself") }),
+  obj({ receiverType: actions("other") }, ["receiverContact", "receiverName"]),
+];
+Object.assign(input.schema.oneOf[0], {
+  not: {
+    anyOf: [{ required: ["receiverContact"] }, { required: ["receiverName"] }],
+  },
+});
+const { receiverName, receiverContact, receiverChannel, ...terms } = props;
+const states = actions("created", "funded", "released", "refunded", "disputed");
+const tx = { hash: text, state: text, action: text };
+const delivery = {
+  ...terms,
+  receiverType: nullable,
+  id: text,
+  status: states,
+  stage: actions("ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"),
+  codeHash: text,
+  codeState: actions(
+    "legacy",
+    "disabled",
+    "pending",
+    "accepted",
+    "failed",
+    "cancelled",
+  ),
+  codeChannel: text,
+  registered: bool,
+  escrowContract: nullable,
+  checkedLedger: { ...int, nullable: true },
+  createdAt: date,
+  fundedAt: date,
+  settledAt: date,
+  pickedUpAt: date,
+  departedAt: date,
+  deliveredAt: date,
+  report: nullable,
+  reportedAt: date,
+  reportedBy: nullable,
+  response: nullable,
+  reviewedAt: date,
+};
+const net = { contract: text, platform: text, token: text, admin: text };
+const schemas: Fields = {
+  Account: obj(account),
+  Split: split,
+  Delivery: obj(delivery, [
+    "id",
+    "status",
+    "split",
+    "timeoutLedger",
+    "codeHash",
+  ]),
+  CreateDelivery: input.schema,
+  Rider: obj({ id: text, name: nullable, wallet: text }),
+  Inbox: obj({
+    unread: int,
+    items: list(
+      obj({
+        id: text,
+        deliveryId: text,
+        event: text,
+        message: text,
+        readAt: date,
+        createdAt: date,
+      }),
+    ),
+  }),
+  Testnet: { ...obj(net), nullable: true },
+  Error: obj({ message: text, statusCode: int, requestId: text }, [
+    "message",
+    "statusCode",
+    "requestId",
+  ]),
+};
+Object.assign(spec.components, { schemas });
+input.schema = ref("CreateDelivery");
+const id = "ab".repeat(32),
+  hash = "cd".repeat(32),
+  now = "2026-12-01T09:00:00Z";
+const base = {
+  funder: "G…FUNDER",
+  rider: "G…RIDER",
+  merchant: "G…MERCHANT",
+  platform: "G…PLATFORM",
+  token: "C…TOKEN",
+  split: { rider: "20000000", merchant: "75000000", platform: "5000000" },
+  timeoutLedger: 12345720,
+  pickup: "Market Road",
+  dropoff: "Palm Avenue",
+};
+const self = { ...base, receiverType: "myself", receiverChannel: "email" };
+input.examples = {
+  myself: { summary: "Use profile email", value: self },
+  other: {
+    summary: "Send an SMS to someone else",
+    value: {
+      ...base,
+      receiverType: "other",
+      receiverName: "Sam",
+      receiverChannel: "sms",
+      receiverContact: "+12025550123",
+    },
+  },
+};
+const profile = {
+  email: "ada@example.invalid",
+  id: "account-1",
+  wallet: null,
+  name: null,
+  phone: null,
+  role: "USER",
+  verifiedAt: null,
+  application: "NONE",
+  appliedAt: null,
+  reviewFeedback: null,
+  suspendedAt: null,
+};
+const created = {
+  ...base,
+  receiverType: "myself",
+  id,
+  codeHash: hash,
+  createdAt: now,
+  status: "created",
+  stage: "ASSIGNED",
+  codeState: "pending",
+};
+const funded = {
+  ...created,
+  status: "funded",
+  registered: true,
+  checkedLedger: 12345010,
+  codeChannel: "email",
+  codeState: "accepted",
+  fundedAt: now,
+  escrowContract: "C…ESCROW",
+};
+const inbox = { items: [], unread: 0 };
+const page = { page: int, limit: int };
+const groups = list(obj({ state: text, _count: int }));
+const errors: Record<string, string> = {
+  400: "Receiver channel mismatch",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  409: "Wait for the pending transaction",
+  413: "Invalid or oversized request body",
+  415: "Invalid or oversized request body",
+  429: "Too many requests. Retry shortly.",
+  500: "Internal error",
+  503: "Service Unavailable",
+};
+for (const [path, methods] of Object.entries(paths))
+  for (const [method, op] of Object.entries(methods) as [string, any][]) {
+    for (const [code, description] of Object.entries(errors)) {
+      const message =
+        code === "400" && path !== "/deliveries"
+          ? "Bad Request"
+          : code === "409" && !path.startsWith("/escrow")
+            ? "Conflict"
+            : description;
+      op.responses[code] = {
+        description: message,
+        content: {
+          "application/json": {
+            schema: ref("Error"),
+            example: {
+              statusCode: Number(code),
+              message,
+              requestId: "52c98a05-0739-4611-a19e-39603b31c220",
+            },
+          },
+        },
+      };
+    }
+  }
+function example(
+  path: string,
+  value: unknown,
+  fields?: Fields,
+  method = "post",
+) {
+  const op = paths[path][method] as any;
+  const media =
+    op.responses[Object.keys(op.responses).find((k) => k.startsWith("2"))!]
+      .content["application/json"];
+  media.example = value;
+  if (fields) media.schema = obj(fields);
+}
+const get = (path: string, value: unknown, fields?: Fields) =>
+  example(path, value, fields, "get");
+get("/readyz", { ready: true }, { ready: bool });
+get("/healthz", {
+  ok: true,
+  receiverMode: "manual",
+  indexer: {
+    status: "disabled",
+    latestLedger: null,
+    lastIndexedLedger: null,
+    lag: null,
+  },
+});
+example(
+  "/auth/register",
+  { ...profile, requiresVerification: true },
+  { ...account, requiresVerification: bool },
+);
+example("/auth/request-code", { accepted: true }, { accepted: bool });
+example("/auth/confirm-code", { ok: true }, { ok: bool });
+example("/auth/login", { token: "EXAMPLE_ONLY", expiresAt: now });
+get("/auth/me", profile, account);
+example("/profile", { ...profile, name: "Ada" }, account, "patch");
+example(
+  "/profile/challenge",
+  { challenge: "Rundrop | Link Stellar wallet\naccount-1\nG…FUNDER\nnonce" },
+  { challenge: text },
+);
+example("/profile/wallet", { wallet: base.funder }, { wallet: text });
+example(
+  "/rider-application",
+  { application: "PENDING" },
+  { application: text },
+);
+get(
+  "/riders",
+  { riders: [{ id: "rider-2", name: "Ada", wallet: base.rider }] },
+  { riders: list(ref("Rider")) },
+);
+const onchain = {
+  delivery_id: id,
+  funder: base.funder,
+  rider: base.rider,
+  merchant: base.merchant,
+  platform: base.platform,
+  token: base.token,
+  split: base.split,
+  timeout_ledger: base.timeoutLedger,
+  code_hash: hash,
+};
+example(
+  "/deliveries",
+  {
+    delivery: created,
+    channel: "email",
+    onchain,
+    notice: "Code pending confirmed escrow funding.",
+  },
+  {
+    delivery: ref("Delivery"),
+    channel: text,
+    notice: text,
+    onchain: obj({
+      delivery_id: text,
+      funder: text,
+      rider: text,
+      merchant: text,
+      platform: text,
+      token: text,
+      split,
+      timeout_ledger: int,
+      code_hash: text,
+    }),
+  },
+);
+get(
+  "/deliveries",
+  { page: 1, limit: 25, hasMore: false, deliveries: [funded] },
+  { ...page, hasMore: bool, deliveries: list(ref("Delivery")) },
+);
+get("/deliveries/{id}", { delivery: funded }, { delivery: ref("Delivery") });
+example("/deliveries/{id}/verify", { valid: true }, { valid: bool });
+example(
+  "/deliveries/{id}/progress",
+  { id, stage: "PICKED_UP" },
+  { id: text, stage: text },
+  "patch",
+);
+example("/escrow/{id}/prepare", {
+  xdr: "EXAMPLE_ONLY",
+  network: "Test SDF Network ; September 2015",
+  signer: base.funder,
+  hash,
+  fee: "120000",
+});
+example(
+  "/escrow/{id}/track",
+  { hash, state: "submitted" },
+  { hash: text, state: text },
+);
+example(
+  "/escrow/{id}/sync",
+  { ledger: 12345010, status: "funded", waiting: false },
+  { ledger: int, status: states, waiting: bool },
+);
+const counts = { created: 0, funded: 0, released: 0, refunded: 0, disputed: 0 };
+get(
+  "/dashboard",
+  {
+    profile,
+    inbox,
+    role: "USER",
+    channels: null,
+    testnet: null,
+    counts,
+    page: 1,
+    limit: 25,
+    total: 0,
+    recent: [],
+  },
+  {
+    ...page,
+    total: int,
+    profile: ref("Account"),
+    role: actor.role,
+    channels: { ...obj({ sms: bool, email: bool }), nullable: true },
+    testnet: ref("Testnet"),
+    counts: obj(Object.fromEntries(Object.keys(counts).map((k) => [k, int]))),
+    recent: list(
+      obj({
+        ...delivery,
+        pickup: nullable,
+        dropoff: nullable,
+        package: nullable,
+        assigned: obj({ name: nullable }),
+        transactions: list(obj(tx)),
+        updates: list(obj({ event: text, state: text })),
+      }),
+    ),
+    inbox: ref("Inbox"),
+    admin: { type: "object" },
+  },
+);
+get("/notifications", inbox, (schemas.Inbox as any).properties);
+example(
+  "/notifications/{id}/read",
+  inbox,
+  (schemas.Inbox as any).properties,
+  "patch",
+);
+example("/cases/{id}", { action: "report" }, { action: text });
+example("/admin/accounts/{id}", { action: "approve" }, { action: text });
+get(
+  "/admin",
+  { accounts: [], logs: [], revenue: [], history: [], hasMore: false },
+  {
+    accounts: list(
+      obj({
+        ...account,
+        createdAt: date,
+        _count: obj({ owned: int, assigned: int }),
+      }),
+    ),
+    history: list(
+      obj({ ...tx, deliveryId: text, signer: text, createdAt: date }),
+    ),
+    logs: arr,
+    revenue: list(
+      obj({
+        contract: text,
+        token: text,
+        platform: text,
+        month: text,
+        count: int,
+        fees: text,
+        volume: text,
+      }),
+    ),
+    hasMore: bool,
+  },
+);
+get(
+  "/admin/monitoring",
+  { jobs: [], events: [], notifications: [], transactions: [] },
+  {
+    jobs: list(
+      obj({
+        name: text,
+        stale: bool,
+        lastSuccess: date,
+        lease: date,
+        runs: int,
+        failures: int,
+        latestLedger: { ...int, nullable: true },
+      }),
+    ),
+    events: groups,
+    notifications: groups,
+    transactions: groups,
+  },
+);
+spec.info.description +=
+  " Addresses, ledger numbers, tokens and XDR in examples are illustrative. Replace before testing.";
+get("/testnet/demo", {
+  network: "testnet",
+  readOnly: true,
+  contract: "C…DEMO",
+  latestLedger: 12345010,
+  declaredEvents: [],
+  batchFunding: false,
+  delivery: {
+    id: "3".padStart(64, "0"),
+    status: "released",
+    token: "C…NATIVE",
+    asset: "XLM",
+    split: { rider: "240000000", merchant: "32000000", platform: "8000000" },
+  },
+});

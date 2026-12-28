@@ -2,6 +2,7 @@ import { notify } from "./notifications";
 import { sync } from "./escrow";
 import {
   Controller,
+  Get,
   Patch,
   Body,
   Req,
@@ -21,6 +22,29 @@ import { decodePreimageInput, verifyPreimage } from "./crypto";
 
 @Controller()
 export class ManagementController {
+  @Get("riders")
+  async riders(@Req() req: Request) {
+    const actor = await identity(req);
+    if (actor.role !== "USER") throw new ForbiddenException();
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (q.length < 2 || q.length > 80 || /[\\_%]/.test(q))
+      throw new BadRequestException(
+        "Enter 2-80 characters of a rider name or a complete wallet",
+      );
+    return {
+      riders: await db.account.findMany({
+        where: {
+          role: "RIDER",
+          suspendedAt: null,
+          wallet: { not: null },
+          OR: [{ wallet: q }, { name: { startsWith: q, mode: "insensitive" } }],
+        },
+        select: { id: true, name: true, wallet: true },
+        take: 10,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+    };
+  }
   @Patch("profile")
   async update(@Req() req: Request, @Body() body: any) {
     const actor = await identity(req);

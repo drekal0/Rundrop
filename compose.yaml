@@ -27,6 +27,7 @@ services:
       DATABASE_URL: postgresql://rundrop:${POSTGRES_PASSWORD}@db:5432/rundrop
       NODE_ENV: ${API_ENV:-production}
       NOTIFICATION_MODE: ${NOTIFICATION_MODE:-provider}
+      RECEIVER_CODE_KEY: ${RECEIVER_CODE_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM: ${RESEND_FROM:-}
       TWILIO_SID: ${TWILIO_SID:-}

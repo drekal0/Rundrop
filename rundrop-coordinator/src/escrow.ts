@@ -91,6 +91,20 @@ export async function sync(d: Delivery, eventConfirmation = false) {
         ...(confirmed ? { stage: "DELIVERED", deliveredAt: now } : {}),
       },
     });
+    if (
+      result.count &&
+      (["released", "refunded", "disputed"].includes(snapshot.status) ||
+        BigInt(snapshot.checkedLedger) > d.timeoutLedger)
+    ) {
+      const removed = await tx.pendingCode.deleteMany({
+        where: { deliveryId: d.id },
+      });
+      if (removed.count)
+        await tx.delivery.update({
+          where: { id: d.id },
+          data: { codeState: "cancelled" },
+        });
+    }
     if (!result.count)
       throw new ConflictException("Escrow changed. Refresh and retry.");
     if (snapshot.status !== d.status && snapshot.status !== "created")

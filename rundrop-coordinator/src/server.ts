@@ -10,11 +10,10 @@ import {
   hashPreimage,
   verifyPreimage,
   toHex,
-  toB64url,
   decodePreimageInput,
 } from "./crypto";
-import { qrDataUrl, qrPayload } from "./qr";
-
+import { derive } from "./codes";
+import { channelFor, mode } from "./channels";
 function isNonNegInt(s: unknown): s is string {
   if (typeof s !== "string" || s.length > 39 || !/^\d+$/.test(s)) return false;
   try {
@@ -43,10 +42,9 @@ function validateSplit(split: unknown): split is Split {
 }
 
 export function createApp(
-  context: (
-    req: Request,
-  ) => Promise<{
+  context: (req: Request) => Promise<{
     store: DeliveryStore;
+    profile?: { name: string | null; email: string; phone: string | null };
     wallet?: string | null;
     role: import("@prisma/client").Role;
   }>,
@@ -69,9 +67,9 @@ export function createApp(
       next(err);
     },
   );
-  // Create a delivery: mint the code, register metadata, return the code ONCE.
+  // Create a delivery: mint the code, register metadata, defer receiver notification.
   app.post("/deliveries", async (req: Request, res: Response) => {
-    const { store, role } = await context(req);
+    const { store, role, profile } = await context(req);
     if (role !== "USER") return res.status(403).json({ error: "Forbidden" });
     const b = req.body ?? {};
     for (const key of ["pickup", "dropoff", "package", "receiverContact"]) {
@@ -115,7 +113,35 @@ export function createApp(
     }
 
     const id = toHex(randomBytes(32));
-    const preimage = generatePreimage();
+    const self = b.receiverType === "myself";
+    if (!self && b.receiverType !== "other")
+      return res.status(400).json({ error: "Choose myself or other" });
+    if (!["email", "sms"].includes(b.receiverChannel))
+      return res.status(400).json({ error: "Choose email or sms" });
+    if (
+      self &&
+      (b.receiverContact !== undefined || b.receiverName !== undefined)
+    )
+      return res.status(400).json({ error: "Use profile details for myself" });
+    const name = self ? profile?.name : b.receiverName;
+    const contact = self
+      ? b.receiverChannel === "email"
+        ? profile?.email
+        : profile?.phone
+      : b.receiverContact?.trim();
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.length > 80 ||
+      !contact
+    )
+      return res
+        .status(400)
+        .json({ error: "Receiver name and contact required" });
+    if (channelFor(contact) !== b.receiverChannel)
+      return res.status(400).json({ error: "Receiver channel mismatch" });
+    const salt = mode() ? randomBytes(32).toString("hex") : undefined;
+    const preimage = salt ? derive(id, contact, salt) : generatePreimage();
     const codeHash = toHex(hashPreimage(preimage));
 
     const delivery: Delivery = {
@@ -137,13 +163,13 @@ export function createApp(
       timeoutLedger: b.timeoutLedger,
       status: "created",
       package: typeof b.package === "string" ? b.package : undefined,
-      receiverContact:
-        typeof b.receiverContact === "string"
-          ? b.receiverContact.trim()
-          : undefined,
+      receiverName: name.trim(),
+      receiverType: b.receiverType,
+      receiverContact: contact,
+      codeState: salt ? "pending" : "disabled",
       createdAt: new Date().toISOString(),
     };
-    const route = dispatch(id, delivery.receiverContact, toHex(preimage));
+    const route = { ...dispatch(id, contact, toHex(preimage)), salt };
     if ((await store.create(delivery, route)) === false)
       return res.status(400).json({ error: "Unknown rider wallet" });
 
@@ -158,32 +184,17 @@ export function createApp(
       code_hash: codeHash,
       timeout_ledger: delivery.timeoutLedger,
     };
-    if (route.channel !== "manual") {
-      const { receiverContact, ...safe } = delivery;
-      return res.status(201).json({
+    const { receiverContact, receiverName, ...safe } = delivery;
+    return res
+      .status(201)
+      .json({
         delivery: safe,
         onchain,
         channel: route.channel,
-        notice: "Receiver code accepted by the " + route.channel + " provider.",
+        notice: salt
+          ? "Code pending confirmed escrow funding."
+          : "Local mode. No code will be sent.",
       });
-    }
-    // Build the code payload — returned once, never persisted.
-    const preimageB64url = toB64url(preimage);
-    const payload = qrPayload(id, preimageB64url);
-    const qr = await qrDataUrl(payload);
-
-    return res.status(201).json({
-      delivery,
-      onchain,
-      code: {
-        preimageHex: toHex(preimage),
-        preimageB64url,
-        qrPayload: payload,
-        qrDataUrl: qr,
-      },
-      notice:
-        "The `code` block is returned once and is NOT stored. Deliver it to the receiver.",
-    });
   });
 
   app.get("/deliveries", async (req: Request, res: Response) => {

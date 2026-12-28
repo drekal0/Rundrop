@@ -9,6 +9,7 @@ const { createApp } = require("./dist/server");
 const { notify, flushUpdates } = require("./dist/notifications");
 const { verifyPreimage } = require("./dist/crypto");
 Object.assign(process.env, {
+  RECEIVER_CODE_KEY: require("crypto").randomBytes(32).toString("hex"),
   NOTIFICATION_MODE: "provider",
   RESEND_FROM: "demo@example.invalid",
   RESEND_API_KEY: "fake",
@@ -59,6 +60,9 @@ async function run() {
     request(app)
       .post("/deliveries")
       .send({
+        receiverType: "other",
+        receiverName: "Sam",
+        receiverChannel: receiverContact.startsWith("+") ? "sms" : "email",
         receiverContact,
         rider: wallet,
         merchant: "m",
@@ -72,18 +76,40 @@ async function run() {
     res.status(err.getStatus?.() || 500).json({ message: err.message }),
   );
   await create("bad").expect(400);
-  fail = true;
-  await create("reject@example.invalid").expect(503);
-  assert.equal(await db.delivery.count({ where: { ownerId } }), 0);
-  assert.equal(
-    await db.notification.count({ where: { accountId: ownerId } }),
-    0,
-  );
-  fail = false;
+  const flush = () =>
+    require("./dist/codes").flushCodes({ contract: ownerId }, async () => ({
+      status: "funded",
+      registered: true,
+      checkedLedger: 90,
+    }));
   for (const contact of ["receiver@example.invalid", "+12025550123"]) {
+    const before = messages.length;
     const { body } = await create(contact).expect(201);
+    assert.equal(messages.length, before);
+    assert.equal(body.delivery.codeState, "pending");
     const { id } = body.delivery;
+    await db.delivery.update({
+      where: { id },
+      data: { escrowContract: ownerId, registered: true, checkedLedger: 80 },
+    });
+    await flush();
+    assert.equal(messages.length, before);
+    await db.delivery.update({
+      where: { id },
+      data: { status: "funded", fundedAt: new Date() },
+    });
+    fail = true;
+    await flush();
+    fail = false;
+    await db.pendingCode.update({
+      where: { deliveryId: id },
+      data: { due: new Date(0) },
+    });
+    await Promise.all([flush(), flush()]);
+    assert.equal(messages.length, before + 2);
     const message = messages.at(-1);
+    assert.equal(message.text, messages.at(-2).text);
+    assert.equal(await db.pendingCode.count({ where: { deliveryId: id } }), 0);
     assert.equal(message.to, contact);
     const hex = message.text.match(/[0-9a-f]{32}/)[0];
     assert(verifyPreimage(Buffer.from(hex, "hex"), body.delivery.codeHash));
@@ -118,8 +144,31 @@ async function run() {
       "accepted",
     );
   }
+  const before = messages.length;
+  const expired = (await create("late@example.invalid").expect(201)).body
+    .delivery.id;
+  await db.delivery.update({
+    where: { id: expired },
+    data: {
+      escrowContract: ownerId,
+      registered: true,
+      checkedLedger: 80,
+      status: "funded",
+      fundedAt: new Date(),
+    },
+  });
+  await require("./dist/codes").flushCodes({ contract: ownerId }, async () => ({
+    registered: true,
+    status: "funded",
+    checkedLedger: 101,
+  }));
+  assert.equal(messages.length, before);
+  assert.equal(
+    (await db.delivery.findUniqueOrThrow({ where: { id: expired } })).codeState,
+    "cancelled",
+  );
   console.log(
-    "Mock email/SMS, rollback, confidentiality, retries and duplicate claims passed",
+    "Mock email/SMS, funding gate, expiry, confidentiality, retries and duplicate claims passed",
   );
 }
 run()
