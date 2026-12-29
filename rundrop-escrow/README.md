@@ -108,22 +108,20 @@ there) or bump to a newer `soroban-sdk`.
 # Unit tests (native — no wasm target needed)
 cargo test
 
-# Build the wasm and deploy to testnet with the Stellar CLI
-stellar contract build
-stellar keys generate --global admin --network testnet --fund
-
-CONTRACT=$(stellar contract deploy \
-  --wasm target/wasm32-unknown-unknown/release/rundrop_escrow.wasm \
-  --source admin --network testnet)
-
-# Initialize the admin
-stellar contract invoke --id $CONTRACT --source admin --network testnet \
-  -- init --admin $(stellar keys address admin)
+# Deploy to testnet (needs the Stellar CLI and `rustup target add wasm32v1-none`)
+scripts/deploy-testnet.sh
 ```
 
-For the demo asset, issue a test token and wrap it as a Stellar Asset Contract
-(`stellar contract asset deploy --asset USDC:<issuer>`), then pass that SAC address
-as `token`. On mainnet, `token` is the real USDC SAC.
+The script deploys and initializes the contract, creates a test USDC token, and runs a
+sample settlement: create, `fund_batch`, `confirm_delivery` and `cancel`. It writes the
+contract IDs, public addresses and transaction hashes to `deployments/testnet.json`.
+
+The first run creates the admin, token issuer and sample keys in the Stellar CLI's config
+folder. Back up `rundrop-admin`, `rundrop-issuer` and `rundrop-platform` with
+`stellar keys secret <name>`, and never commit them. Without the admin key, nobody can
+resolve disputes. Without the issuer key, nobody can create more test USDC.
+
+On mainnet, `token` is the real USDC contract.
 
 ## What's next (plugs into this interface)
 
