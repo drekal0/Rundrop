@@ -46,3 +46,24 @@ Set STELLAR_ESCROW, STELLAR_TOKEN, STELLAR_PLATFORM, STELLAR_ADMIN and positive
 PLATFORM_FEE_BPS together. Keep NOTIFICATION_MODE=manual and RUNDROP_STAGE=testnet.
 Review the new ABI, event topics and sample transaction before enabling the worker.
 Existing off-chain demos stay off chain. Deploy manually after reviewing changes.
+
+## Wallet authentication (API 0.4.0)
+
+Use Freighter requestAccess on Testnet, then POST /auth/wallet/challenge with
+{"wallet":"G…"}. Sign the exact challenge using SEP-53 signMessage. No XDR,
+fees or secret keys are involved. POST /auth/wallet/verify with challenge
+and signature (padded standard base64). A successful response contains
+requiresRegistration and either an eight-hour bearer token or a one-time
+registrationToken. Both challenge and registration grant expire after five
+minutes. Never log these payloads or persist them in browser storage.
+
+For a new wallet POST /auth/wallet/complete-registration with registrationToken,
+name and email. Password is optional for manual staging. Without one, login
+requires the wallet. If email verification is enabled supply a 12–128 character
+password and verify before login. Existing email addresses never auto-link.
+Sign in with the existing password and use the authenticated profile challenge
+instead. ADMIN and suspended accounts cannot sign in by wallet.
+
+Run SMOKE_PORT=8787 node wallet-flow.cjs against a disposable local staging
+instance and database only. On self-hosted environments set WALLET_AUDIENCE
+to the canonical service URL. Render supplies RENDER_EXTERNAL_URL automatically.

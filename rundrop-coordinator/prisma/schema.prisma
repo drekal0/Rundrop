@@ -220,3 +220,11 @@ model PendingCode {
   due DateTime @default(now())
   @@index([due])
 }
+
+model WalletProof {
+  digest String @id
+  wallet String
+  registration Boolean @default(false)
+  expiresAt DateTime
+  @@index([expiresAt])
+}

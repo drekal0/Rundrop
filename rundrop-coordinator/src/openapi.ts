@@ -366,7 +366,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.3.0",
+    version: "0.4.0",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -599,6 +599,50 @@ const errors: Record<string, string> = {
   500: "Internal error",
   503: "Service Unavailable",
 };
+const loginSession = {
+  token: text,
+  expiresAt: { ...text, format: "date-time" },
+};
+const registrationToken = {
+  ...text,
+  description: "Single-use, expires after five minutes",
+};
+route(
+  "post",
+  "/auth/wallet/challenge",
+  "Request a five-minute Testnet SEP-53 sign-in message. Sign the exact string.",
+  201,
+  { wallet: text },
+  [],
+  true,
+  false,
+  { challenge: text, expiresAt: loginSession.expiresAt },
+);
+route(
+  "post",
+  "/auth/wallet/verify",
+  "Verify a signed challenge once. Existing users and riders get a session. New wallets get a registration token.",
+  200,
+  {
+    challenge: text,
+    signature: { ...text, description: "64 signature bytes in padded base64" },
+  },
+  [],
+  true,
+  false,
+  { requiresRegistration: bool, registrationToken, ...loginSession },
+);
+route(
+  "post",
+  "/auth/wallet/complete-registration",
+  "Create a USER only. Password optional in manual staging. When email verification is required, provide a password and confirm email before login.",
+  201,
+  { name: { ...text, maxLength: 80 }, email, password, registrationToken },
+  ["password"],
+  true,
+  false,
+  { requiresVerification: bool, ...loginSession },
+);
 for (const [path, methods] of Object.entries(paths))
   for (const [method, op] of Object.entries(methods) as [string, any][]) {
     for (const [code, description] of Object.entries(errors)) {
@@ -853,3 +897,46 @@ get(
 );
 spec.info.description +=
   " Addresses, ledger numbers, tokens and XDR in examples are illustrative. Replace before testing.";
+example("/auth/wallet/challenge", {
+  challenge:
+    "Rundrop | Sign in or register\nStellar Testnet\nlocal\nG…\nnonce\n" + now,
+  expiresAt: now,
+});
+const verifyMedia = (paths["/auth/wallet/verify"].post as any).responses[200]
+  .content["application/json"];
+verifyMedia.examples = {
+  returning: {
+    value: { requiresRegistration: false, token: "SESSION", expiresAt: now },
+  },
+  newWallet: {
+    value: {
+      requiresRegistration: true,
+      registrationToken: "ONE_TIME",
+      expiresAt: now,
+    },
+  },
+};
+verifyMedia.schema = {
+  oneOf: [
+    obj(
+      {
+        requiresRegistration: { type: "boolean", enum: [false] },
+        ...loginSession,
+      },
+      ["requiresRegistration", "token", "expiresAt"],
+    ),
+    obj(
+      {
+        requiresRegistration: { type: "boolean", enum: [true] },
+        registrationToken,
+        expiresAt: loginSession.expiresAt,
+      },
+      ["requiresRegistration", "registrationToken", "expiresAt"],
+    ),
+  ],
+};
+example("/auth/wallet/complete-registration", {
+  requiresVerification: false,
+  token: "SESSION",
+  expiresAt: now,
+});

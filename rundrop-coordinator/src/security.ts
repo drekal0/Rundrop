@@ -91,6 +91,7 @@ export async function cleanup(db: PrismaClient) {
   const expired = { lt: new Date() };
   await db.$transaction([
     db.session.deleteMany({ where: { expiresAt: expired } }),
+    db.walletProof.deleteMany({ where: { expiresAt: expired } }),
     db.emailToken.deleteMany({ where: { expiresAt: expired } }),
     db.requestWindow.deleteMany({ where: { expiresAt: expired } }),
   ]);

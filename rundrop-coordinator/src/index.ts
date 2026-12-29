@@ -20,6 +20,7 @@ import {
 import { NestFactory } from "@nestjs/core";
 import { rateLimit } from "express-rate-limit";
 import type { Request, Response, NextFunction } from "express";
+import { WalletAuthController } from "./wallet-auth";
 import { AuthController, db, identity } from "./auth";
 import { postgresStore, scope } from "./postgres";
 import { ManagementController } from "./management";
@@ -144,6 +145,7 @@ class DashboardController {
     NotificationController,
     EscrowController,
     AuthController,
+    WalletAuthController,
     DashboardController,
     ManagementController,
   ],
@@ -198,6 +200,7 @@ async function bootstrap() {
   app.use(
     [
       "/auth/login",
+      "/auth/wallet",
       "/auth/register",
       "/auth/request-code",
       "/auth/confirm-code",
