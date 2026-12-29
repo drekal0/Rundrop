@@ -67,3 +67,11 @@ instead. ADMIN and suspended accounts cannot sign in by wallet.
 Run SMOKE_PORT=8787 node wallet-flow.cjs against a disposable local staging
 instance and database only. On self-hosted environments set WALLET_AUDIENCE
 to the canonical service URL. Render supplies RENDER_EXTERNAL_URL automatically.
+
+## Interactive API reference
+
+Staging uses NODE_ENV=staging and API_DOCS=on. Open /docs/ on the API origin
+to try requests against the staging database. Import /openapi.json into Postman.
+Use test credentials only. POST and PATCH operations can change staging data.
+Keep NODE_ENV=production for production deployments. Set API_DOCS=off to hide
+the reference on any non-production deployment.

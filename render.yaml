@@ -19,7 +19,9 @@ services:
       - key: NODE_VERSION
         value: 24.22.3
       - key: NODE_ENV
-        value: production
+        value: staging
+      - key: API_DOCS
+        value: "on"
       - key: HOST
         value: 0.0.0.0
       - key: NOTIFICATION_MODE
