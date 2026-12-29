@@ -335,6 +335,11 @@ async function testIndex() {
             ],
             value: xdr.ScVal.scvVoid(),
           },
+          {
+            ...event,
+            id: "foreign",
+            topic: [event.topic[0], xdr.ScVal.scvBytes(Buffer.alloc(32, 6))],
+          },
           { ...event, id: "two", inSuccessfulContractCall: false },
         ],
       };
@@ -350,6 +355,10 @@ async function testIndex() {
     1,
   );
   await runJob(name, task);
+  assert.equal(
+    await db.chainEvent.count({ where: { contract, eventId: "foreign" } }),
+    0,
+  );
   assert.equal(requests[0].startLedger, 1);
   assert.equal(requests[1].cursor, String(BigInt(ledger) << 32n) + "-1");
   assert.equal((await require("./dist/indexer").indexHealth(contract)).lag, 1);

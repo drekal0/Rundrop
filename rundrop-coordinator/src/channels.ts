@@ -11,6 +11,8 @@ export type Dispatch = {
 };
 
 export function mode(env = process.env) {
+  if (env.RUNDROP_STAGE === "testnet" && env.NOTIFICATION_MODE !== "manual")
+    throw Error("Sprint requires manual mode");
   if (env.NOTIFICATION_MODE === "provider") {
     const email = !!(env.RESEND_API_KEY && env.RESEND_FROM);
     const sms = !!(env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM);
@@ -19,7 +21,11 @@ export function mode(env = process.env) {
   }
   if (env.NOTIFICATION_MODE && env.NOTIFICATION_MODE !== "manual")
     throw Error("Unknown notification mode");
-  if (env.STELLAR_ESCROW || env.NODE_ENV === "production")
+  if (
+    (env.STELLAR_ESCROW || env.NODE_ENV === "production") &&
+    env.RUNDROP_STAGE !== "testnet" &&
+    env.NOTIFICATION_MODE !== "manual"
+  )
     throw Error("Receiver delivery requires provider mode outside local demos");
   return null;
 }

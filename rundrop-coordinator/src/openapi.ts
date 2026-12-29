@@ -44,14 +44,14 @@ function route(
       {
         name: "role",
         in: "query",
-        schema: { type: "string", enum: ["funder", "rider", "operator"] },
+        schema: { type: "string", enum: ["funder", "rider", "platform"] },
       },
       {
         name: "address",
         in: "query",
         schema: text,
         description:
-          "Stellar public key. Operator means platform. Account visibility always applies.",
+          "Stellar public key. Platform filters the payout address. Account visibility always applies.",
       },
     );
   if (paged)
@@ -114,30 +114,8 @@ const actor = {
   wallet: { ...text, nullable: true },
   verifiedAt: { ...text, nullable: true, format: "date-time" },
 };
-const login = { email, password };
-route(
-  "get",
-  "/testnet/demo",
-  "Read the published testnet demo delivery and asset. Cached for 60 seconds. Independent of application deliveries.",
-  200,
-  undefined,
-  [],
-  true,
-  false,
-  {
-    network: text,
-    readOnly: { type: "boolean" },
-    contract: text,
-    latestLedger: { type: "integer" },
-    declaredEvents: { type: "array", items: text },
-    batchFunding: { type: "boolean" },
-    delivery: {
-      type: "object",
-      properties: { id: text, status: text, asset: text, token: text, split },
-    },
-  },
-);
 const actions = (...values: string[]) => ({ ...text, enum: values });
+const login = { email, password };
 route(
   "get",
   "/healthz",
@@ -304,7 +282,7 @@ route("get", "/deliveries/{id}", "Get delivery by 64-digit hex ID", 200);
 route(
   "post",
   "/deliveries",
-  "User only. Create a delivery and queue automatic registration when configured. Use myself with profile details or other with receiverName and receiverContact. A code is sent only after confirmed funding. Supply both addresses or neither.",
+  "User only. Create a delivery and queue automatic registration when configured. Manual sprint mode. Use myself with profile name or other with receiverName. Save code once on creation and share privately after funding. Server adds the fee. Never send split.platform. Supply both addresses or neither.",
   201,
   {
     rider: text,
@@ -319,10 +297,20 @@ route(
     package: text,
     receiverContact: text,
     receiverType: actions("myself", "other"),
-    receiverChannel: actions("email", "sms"),
+    receiverChannel: {
+      ...actions("email", "sms"),
+      description: "Omit in manual sprint mode. Provider mode only.",
+    },
     receiverName: { ...text, maxLength: 80 },
   },
-  ["pickup", "dropoff", "package", "receiverContact", "receiverName"],
+  [
+    "pickup",
+    "dropoff",
+    "package",
+    "receiverContact",
+    "receiverName",
+    "receiverChannel",
+  ],
 );
 route(
   "post",
@@ -378,7 +366,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.2.0",
+    version: "0.3.0",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -446,7 +434,7 @@ const input = (paths["/deliveries"].post as any).requestBody.content[
 const props = input.schema.properties;
 input.schema.oneOf = [
   obj({ receiverType: actions("myself") }),
-  obj({ receiverType: actions("other") }, ["receiverContact", "receiverName"]),
+  obj({ receiverType: actions("other") }, ["receiverName"]),
 ];
 Object.assign(input.schema.oneOf[0], {
   not: {
@@ -458,6 +446,7 @@ const states = actions("created", "funded", "released", "refunded", "disputed");
 const tx = { hash: text, state: text, action: text };
 const delivery = {
   ...terms,
+  split,
   receiverType: nullable,
   id: text,
   status: states,
@@ -465,6 +454,7 @@ const delivery = {
   codeHash: text,
   codeState: actions(
     "legacy",
+    "shown_once",
     "disabled",
     "pending",
     "accepted",
@@ -531,22 +521,33 @@ const base = {
   merchant: "G…MERCHANT",
   platform: "G…PLATFORM",
   token: "C…TOKEN",
-  split: { rider: "20000000", merchant: "75000000", platform: "5000000" },
+  split: { rider: "20000000", merchant: "75000000", platform: "0" },
   timeoutLedger: 12345720,
   pickup: "Market Road",
   dropoff: "Palm Avenue",
 };
-const self = { ...base, receiverType: "myself", receiverChannel: "email" };
+props.split = {
+  type: "object",
+  required: ["rider", "merchant"],
+  additionalProperties: false,
+  properties: {
+    rider: split.properties.rider,
+    merchant: split.properties.merchant,
+  },
+};
+const request = {
+  ...base,
+  split: { rider: base.split.rider, merchant: base.split.merchant },
+};
+const self = { ...request, receiverType: "myself" };
 input.examples = {
-  myself: { summary: "Use profile email", value: self },
+  myself: { summary: "Use profile name", value: self },
   other: {
-    summary: "Send an SMS to someone else",
+    summary: "Share privately with someone else",
     value: {
-      ...base,
+      ...request,
       receiverType: "other",
       receiverName: "Sam",
-      receiverChannel: "sms",
-      receiverContact: "+12025550123",
     },
   },
 };
@@ -571,15 +572,15 @@ const created = {
   createdAt: now,
   status: "created",
   stage: "ASSIGNED",
-  codeState: "pending",
+  codeState: "shown_once",
 };
 const funded = {
   ...created,
   status: "funded",
   registered: true,
   checkedLedger: 12345010,
-  codeChannel: "email",
-  codeState: "accepted",
+  codeChannel: "manual",
+  codeState: "shown_once",
   fundedAt: now,
   escrowContract: "C…ESCROW",
 };
@@ -587,7 +588,7 @@ const inbox = { items: [], unread: 0 };
 const page = { page: int, limit: int };
 const groups = list(obj({ state: text, _count: int }));
 const errors: Record<string, string> = {
-  400: "Receiver channel mismatch",
+  400: "Supply rider and merchant amounts only",
   401: "Unauthorized",
   403: "Forbidden",
   404: "Not Found",
@@ -689,13 +690,25 @@ example(
   "/deliveries",
   {
     delivery: created,
-    channel: "email",
+    channel: "manual",
+    code: {
+      preimageHex: "<one-time hex>",
+      preimageB64url: "<one-time base64url>",
+      qrPayload: "rundrop:<id>:<code>",
+      qrDataUrl: "data:image/png;base64,…",
+    },
     onchain,
-    notice: "Code pending confirmed escrow funding.",
+    notice: "Save once. Share privately after funding.",
   },
   {
     delivery: ref("Delivery"),
     channel: text,
+    code: obj({
+      preimageHex: text,
+      preimageB64url: text,
+      qrPayload: text,
+      qrDataUrl: text,
+    }),
     notice: text,
     onchain: obj({
       delivery_id: text,
@@ -747,6 +760,7 @@ get(
     profile,
     inbox,
     role: "USER",
+    platformFeeBps: 0,
     channels: null,
     testnet: null,
     counts,
@@ -760,6 +774,7 @@ get(
     total: int,
     profile: ref("Account"),
     role: actor.role,
+    platformFeeBps: int,
     channels: { ...obj({ sms: bool, email: bool }), nullable: true },
     testnet: ref("Testnet"),
     counts: obj(Object.fromEntries(Object.keys(counts).map((k) => [k, int]))),
@@ -838,18 +853,3 @@ get(
 );
 spec.info.description +=
   " Addresses, ledger numbers, tokens and XDR in examples are illustrative. Replace before testing.";
-get("/testnet/demo", {
-  network: "testnet",
-  readOnly: true,
-  contract: "C…DEMO",
-  latestLedger: 12345010,
-  declaredEvents: [],
-  batchFunding: false,
-  delivery: {
-    id: "3".padStart(64, "0"),
-    status: "released",
-    token: "C…NATIVE",
-    asset: "XLM",
-    split: { rider: "240000000", merchant: "32000000", platform: "8000000" },
-  },
-});

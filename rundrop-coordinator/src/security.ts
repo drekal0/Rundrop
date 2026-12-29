@@ -11,7 +11,8 @@ export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
 export function verificationRequired() {
   return (
-    process.env.NODE_ENV === "production" ||
+    (process.env.NODE_ENV === "production" &&
+      process.env.RUNDROP_STAGE !== "testnet") ||
     process.env.REQUIRE_VERIFICATION === "true"
   );
 }

@@ -69,7 +69,7 @@ async function run() {
         funder: "f",
         token: "t",
         platform: "p",
-        split: { rider: "1", merchant: "2", platform: "3" },
+        split: { rider: "1", merchant: "2" },
         timeoutLedger: 100,
       });
   app.use((err, req, res, next) =>

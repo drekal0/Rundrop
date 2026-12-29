@@ -13,7 +13,6 @@
     "provision": "tsx src/provision.ts",
     "db:deploy": "prisma generate && prisma migrate deploy",
     "check:contract": "tsx src/check-contract.ts",
-    "check:demo": "tsx src/check-contract.ts --demo",
     "test:testnet": "npm run build && node testnet-flow.cjs",
     "test:escrow": "npm run build && node escrow-flow.cjs && node escrow-flow.cjs release && node escrow-flow.cjs refund",
     "test:notifications": "npm run build && node notification-flow.cjs",

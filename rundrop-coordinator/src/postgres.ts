@@ -79,7 +79,11 @@ export function postgresStore(actor: Actor) {
                 429,
               );
           }
-          if (dispatch.send || config) {
+          if (
+            dispatch.send ||
+            config ||
+            process.env.RUNDROP_STAGE === "testnet"
+          ) {
             const recent = await tx.delivery.count({
               where: {
                 ownerId: actor.id,

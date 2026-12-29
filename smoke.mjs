@@ -65,13 +65,47 @@ try {
       (await call("/auth/login", 200, null, { email, password })).token,
     );
   }
-  const [owner, other, rider, second, admin] = tokens;
+  let [owner, other, rider, second, admin] = tokens;
   await call("/auth/login", 401, null, {
     email: addresses[0],
     password: password + "x",
   });
   const { Keypair } = require("@stellar/stellar-sdk");
   const key = Keypair.random();
+  const candidate = await call("/auth/me", 200, other);
+  await call(
+    "/profile",
+    200,
+    other,
+    { name: "Rider Applicant", phone: "+12025550123" },
+    "PATCH",
+  );
+  const applicant = Keypair.random();
+  const proofRequest = await call("/profile/challenge", 201, other, {
+    wallet: applicant.publicKey(),
+  });
+  await call("/profile/wallet", 201, other, {
+    signature: Buffer.from(
+      applicant.signMessage(proofRequest.challenge),
+    ).toString("base64"),
+  });
+  await call("/rider-application", 201, other, {});
+  const review = "/admin/accounts/" + candidate.id;
+  const decision = { action: "approve", reason: "Test onboarding" };
+  await call(review, 403, owner, decision);
+  await call(review, 201, admin, decision);
+  await call("/auth/me", 401, other);
+  const newSession = await call("/auth/login", 200, null, {
+    email: addresses[1],
+    password,
+  });
+  assert.equal((await call("/auth/me", 200, newSession.token)).role, "RIDER");
+  await db.adminLog.deleteMany({ where: { target: candidate.id } });
+  await db.account.update({
+    where: { id: candidate.id },
+    data: { role: "USER", wallet: null, name: null, phone: null },
+  });
+  other = newSession.token;
   const profile = { name: "Test Owner", phone: "+2348000000011" };
   await call("/profile", 400, owner, { role: "ADMIN" }, "PATCH");
   await call("/profile", 400, owner, { phone: "abc" }, "PATCH");
@@ -106,32 +140,18 @@ try {
     receiverChannel: "email",
     receiverContact: "private@example.invalid",
     timeoutLedger: 100,
-    split: { rider: "10", merchant: "80", platform: "10" },
+    split: { rider: "10", merchant: "80" },
   };
   await call("/deliveries", 403, rider, payload);
   await call("/deliveries", 403, admin, payload);
-  const { delivery, code: absent } = await call(
-    "/deliveries",
-    201,
-    owner,
-    payload,
+  const { delivery, code } = await call("/deliveries", 201, owner, payload);
+  assert.match(code.preimageHex, /^[a-f0-9]{32}$/);
+  assert.equal(
+    await db.pendingCode.count({ where: { deliveryId: delivery.id } }),
+    0,
   );
-  assert(!absent);
-  const bytes = randomBytes(16);
-  const code = {
-    preimageHex: bytes.toString("hex"),
-    preimageB64url: bytes.toString("base64url"),
-    qrPayload: "rundrop:" + delivery.id + ":" + bytes.toString("base64url"),
-  };
-  await db.delivery.update({
-    where: { id: delivery.id, escrowContract: null },
-    data: {
-      codeHash: require("node:crypto")
-        .createHash("sha256")
-        .update(bytes)
-        .digest("hex"),
-    },
-  });
+  await call("/deliveries?role=operator", 400, owner);
+  await call("/deliveries?role=platform", 200, owner);
   const path = "/deliveries/" + delivery.id;
   const filtered = "/deliveries?role=funder&address=" + key.publicKey();
   assert.equal((await call(filtered, 200, owner)).deliveries.length, 1);

@@ -39,6 +39,7 @@ async function main() {
     return;
   }
   const required = [
+    "PLATFORM_FEE_BPS",
     "E2E_DATABASE_URL",
     "E2E_FUNDER_SECRET",
     "E2E_RIDER_SECRET",
@@ -75,9 +76,16 @@ async function main() {
   });
   const networkPassphrase = Networks.TESTNET;
   check((await server.getNetwork()).passphrase === networkPassphrase);
+  check(
+    env.STELLAR_ESCROW !== require("./dist/check-contract").publishedContract,
+  );
   const contract = new Contract(env.STELLAR_ESCROW),
     token = new Contract(env.STELLAR_TOKEN);
-  const amounts = [240000000n, 32000000n, 8000000n];
+  const amounts = [
+    240000000n,
+    32000000n,
+    (272000000n * BigInt(env.PLATFORM_FEE_BPS)) / 10000n,
+  ];
   const build = async (op) =>
     new TransactionBuilder(await server.getAccount(funder.publicKey()), {
       networkPassphrase,
@@ -111,9 +119,9 @@ async function main() {
       HOST: "127.0.0.1",
       NODE_ENV: "test",
       DATABASE_URL: env.E2E_DATABASE_URL,
-      NOTIFICATION_MODE: "provider",
-      RESEND_API_KEY: "mock",
-      RESEND_FROM: "mock@example.invalid",
+      NOTIFICATION_MODE: "manual",
+      PLATFORM_FEE_BPS: env.PLATFORM_FEE_BPS,
+
       DOTENV_CONFIG_PATH: "/dev/null",
       PATH: env.PATH,
     },
@@ -124,7 +132,6 @@ async function main() {
   let ready = false;
   child.on("message", (m) => {
     if (m.ready) ready = true;
-    if (m.code) code = m.code;
   });
   child.on("exit", () => {
     exited = true;
@@ -165,7 +172,7 @@ async function main() {
   const user = await login("FUNDER", funder),
     driver = await login("RIDER", rider);
   step = "automatic registration";
-  const { delivery } = await api("/deliveries", user, {
+  const { delivery, code: shown } = await api("/deliveries", user, {
     funder: funder.publicKey(),
     rider: rider.publicKey(),
     merchant: recipients[1],
@@ -175,12 +182,9 @@ async function main() {
     split: {
       rider: String(amounts[0]),
       merchant: String(amounts[1]),
-      platform: String(amounts[2]),
     },
     receiverType: "other",
     receiverName: "Test",
-    receiverChannel: "email",
-    receiverContact: "receiver@example.invalid",
   });
   const id = delivery.id,
     path = "/deliveries/" + id,
@@ -199,7 +203,8 @@ async function main() {
       }),
     );
   const creation = await indexed(["created", "create"]);
-  check((await status()).registered && !code);
+  code = shown.preimageHex;
+  check((await status()).registered && code);
   console.log(JSON.stringify({ id, create: creation.hash }));
   async function send(key, method, args, events) {
     const source = await server.getAccount(key.publicKey());
@@ -224,7 +229,7 @@ async function main() {
   step = "fund and index";
   await send(funder, "fund", [bytes], ["fund", "funded"]);
   check((await status()).status === "funded");
-  await until(async () => !!code);
+
   step = "pickup and code verification";
   for (const stage of ["PICKED_UP", "IN_TRANSIT"])
     await api(path + "/progress", driver, { stage }, "PATCH");

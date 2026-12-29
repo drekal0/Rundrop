@@ -26,6 +26,8 @@ services:
     environment:
       DATABASE_URL: postgresql://rundrop:${POSTGRES_PASSWORD}@db:5432/rundrop
       NODE_ENV: ${API_ENV:-production}
+      RUNDROP_STAGE: ${RUNDROP_STAGE:-}
+      PLATFORM_FEE_BPS: ${PLATFORM_FEE_BPS:-0}
       NOTIFICATION_MODE: ${NOTIFICATION_MODE:-provider}
       RECEIVER_CODE_KEY: ${RECEIVER_CODE_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}

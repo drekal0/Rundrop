@@ -12,6 +12,8 @@ import {
   toHex,
   decodePreimageInput,
 } from "./crypto";
+import { qrPayload, qrDataUrl } from "./qr";
+import { feeBps } from "./fee";
 import { derive } from "./codes";
 import { channelFor, mode } from "./channels";
 function isNonNegInt(s: unknown): s is string {
@@ -67,7 +69,7 @@ export function createApp(
       next(err);
     },
   );
-  // Create a delivery: mint the code, register metadata, defer receiver notification.
+  // Create a delivery: mint the code, register metadata, return the manual secret once or defer provider notification.
   app.post("/deliveries", async (req: Request, res: Response) => {
     const { store, role, profile } = await context(req);
     if (role !== "USER") return res.status(403).json({ error: "Forbidden" });
@@ -95,7 +97,24 @@ export function createApp(
           .json({ error: `missing or invalid field: ${k}` });
       }
     }
-    if (!validateSplit(b.split)) {
+    if (
+      !isNonNegInt(b.split?.rider) ||
+      !isNonNegInt(b.split?.merchant) ||
+      Object.keys(b.split).some((k) => !["rider", "merchant"].includes(k))
+    )
+      return res
+        .status(400)
+        .json({ error: "Supply rider and merchant amounts only" });
+    const split = {
+      rider: b.split.rider,
+      merchant: b.split.merchant,
+      platform: (
+        ((BigInt(b.split.rider) + BigInt(b.split.merchant)) *
+          BigInt(feeBps())) /
+        10000n
+      ).toString(),
+    };
+    if (!validateSplit(split)) {
       return res.status(400).json({
         error:
           "invalid split (rider must be > 0; all non-negative integer strings)",
@@ -116,7 +135,8 @@ export function createApp(
     const self = b.receiverType === "myself";
     if (!self && b.receiverType !== "other")
       return res.status(400).json({ error: "Choose myself or other" });
-    if (!["email", "sms"].includes(b.receiverChannel))
+    const provider = mode();
+    if (provider && !["email", "sms"].includes(b.receiverChannel))
       return res.status(400).json({ error: "Choose email or sms" });
     if (
       self &&
@@ -124,23 +144,25 @@ export function createApp(
     )
       return res.status(400).json({ error: "Use profile details for myself" });
     const name = self ? profile?.name : b.receiverName;
-    const contact = self
-      ? b.receiverChannel === "email"
-        ? profile?.email
-        : profile?.phone
-      : b.receiverContact?.trim();
+    const contact = !provider
+      ? undefined
+      : self
+        ? b.receiverChannel === "email"
+          ? profile?.email
+          : profile?.phone
+        : b.receiverContact?.trim();
     if (
       typeof name !== "string" ||
       !name.trim() ||
       name.length > 80 ||
-      !contact
+      (provider && !contact)
     )
       return res
         .status(400)
         .json({ error: "Receiver name and contact required" });
-    if (channelFor(contact) !== b.receiverChannel)
+    if (provider && channelFor(contact) !== b.receiverChannel)
       return res.status(400).json({ error: "Receiver channel mismatch" });
-    const salt = mode() ? randomBytes(32).toString("hex") : undefined;
+    const salt = provider ? randomBytes(32).toString("hex") : undefined;
     const preimage = salt ? derive(id, contact, salt) : generatePreimage();
     const codeHash = toHex(hashPreimage(preimage));
 
@@ -151,11 +173,7 @@ export function createApp(
       merchant: b.merchant,
       platform: b.platform,
       token: b.token,
-      split: {
-        rider: b.split.rider,
-        merchant: b.split.merchant,
-        platform: b.split.platform,
-      },
+      split,
       codeHash,
       pickup: b.pickup?.trim(),
       dropoff: b.dropoff?.trim(),
@@ -165,11 +183,21 @@ export function createApp(
       package: typeof b.package === "string" ? b.package : undefined,
       receiverName: name.trim(),
       receiverType: b.receiverType,
-      receiverContact: contact,
-      codeState: salt ? "pending" : "disabled",
+      receiverContact: provider ? contact : undefined,
+      codeState: salt ? "pending" : "shown_once",
       createdAt: new Date().toISOString(),
     };
     const route = { ...dispatch(id, contact, toHex(preimage)), salt };
+    const encoded = preimage.toString("base64url");
+    const payload = qrPayload(id, encoded);
+    const code = salt
+      ? undefined
+      : {
+          preimageHex: toHex(preimage),
+          preimageB64url: encoded,
+          qrPayload: payload,
+          qrDataUrl: await qrDataUrl(payload),
+        };
     if ((await store.create(delivery, route)) === false)
       return res.status(400).json({ error: "Unknown rider wallet" });
 
@@ -185,16 +213,15 @@ export function createApp(
       timeout_ledger: delivery.timeoutLedger,
     };
     const { receiverContact, receiverName, ...safe } = delivery;
-    return res
-      .status(201)
-      .json({
-        delivery: safe,
-        onchain,
-        channel: route.channel,
-        notice: salt
-          ? "Code pending confirmed escrow funding."
-          : "Local mode. No code will be sent.",
-      });
+    return res.status(201).json({
+      delivery: safe,
+      code,
+      onchain,
+      channel: route.channel,
+      notice: salt
+        ? "Code pending confirmed escrow funding."
+        : "Save this code now. Share privately with the receiver after confirmed funding. It cannot be retrieved.",
+    });
   });
 
   app.get("/deliveries", async (req: Request, res: Response) => {
@@ -205,7 +232,7 @@ export function createApp(
     const role = typeof raw === "string" ? raw.toLowerCase() : undefined;
     if (
       (raw !== undefined &&
-        (!role || !["rider", "funder", "operator"].includes(role))) ||
+        (!role || !["rider", "funder", "platform"].includes(role))) ||
       (address !== undefined &&
         (typeof address !== "string" ||
           !StrKey.isValidEd25519PublicKey(address)))
@@ -227,7 +254,7 @@ export function createApp(
       const filter = !account
         ? {}
         : role
-          ? { [role === "operator" ? "platform" : role]: account }
+          ? { [role]: account }
           : {
               OR: [
                 { funder: account },

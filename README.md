@@ -15,7 +15,7 @@ Built for the Stellar Instaward program.
 | Path | What it is | Status |
 |---|---|---|
 | [`rundrop-escrow/`](./rundrop-escrow) | The Soroban escrow contract (Rust). The settlement core. | ✅ 12 tests green |
-| [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): derives codes, sends after funding, mirrors status. Never retains the preimage. | ✅ 10 tests green |
+| [`rundrop-coordinator/`](./rundrop-coordinator) | Off-chain service (TypeScript): shows the funder a one-time code, mirrors status. Never retains the preimage. | ✅ 12 unit tests |
 
 The frontend (funder / rider / payout surfaces) lands next and points at the
 coordinator's API and the deployed contract.
@@ -41,7 +41,7 @@ for testnet, Docker and staging settings.
 ## How the pieces fit
 
 1. The coordinator mints a 128-bit code, computes `sha256(preimage)`, and returns
-   the contract arguments. Only the receiver gets the code after confirmed funding.
+   the contract arguments and code to the funder once. Share privately after funding.
 2. The funder signs `fund` in their wallet — USDC is pulled into the contract.
 3. At delivery, the rider scans the receiver's code and signs `confirm_delivery`;
    the contract checks the preimage and splits the USDC in one transaction.
@@ -57,7 +57,7 @@ silently break on an encoding mismatch.
 
 - **Hashlock + auth, together.** Releasing funds needs the rider's signature *and* a
   valid preimage. A leaked hash alone is useless.
-- **Pending codes.** The worker needs a server key and a temporary database salt. No endpoint returns
+- **Manual codes.** Only the hash persists in sprint mode. No endpoint returns
   the code to a rider. That's what keeps the code an honest proof-of-delivery.
 - **One machine, two modes.** Prepaid escrow and settlement rail are the same
   contract — only the funder differs.

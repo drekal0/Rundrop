@@ -37,6 +37,7 @@ export function configuration(env = process.env) {
     !admin ||
     !StrKey.isValidContract(contract) ||
     !StrKey.isValidContract(token) ||
+    platform === admin ||
     contract === token ||
     !StrKey.isValidEd25519PublicKey(platform) ||
     !StrKey.isValidEd25519PublicKey(admin)

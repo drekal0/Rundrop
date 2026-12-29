@@ -59,8 +59,22 @@ export async function indexPage(
       },
     ];
   });
-  if (data.length)
-    await db.chainEvent.createMany({ data, skipDuplicates: true });
+  if (data.length) {
+    const known = new Set(
+      (
+        await db.delivery.findMany({
+          where: {
+            escrowContract: contract,
+            id: { in: data.map((e) => e.deliveryId) },
+          },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+    );
+    const local = data.filter((e) => known.has(e.deliveryId));
+    if (local.length)
+      await db.chainEvent.createMany({ data: local, skipDuplicates: true });
+  }
   return { cursor: page.cursor, latestLedger: page.latestLedger };
 }
 export async function applyEvents(contract: string, refresh = sync) {

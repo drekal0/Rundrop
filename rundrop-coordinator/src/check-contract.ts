@@ -1,22 +1,23 @@
 import "dotenv/config";
 import {
-  Asset,
   contract,
   Contract,
   scValToNative,
   Networks,
 } from "@stellar/stellar-sdk";
-import { deliveryKey, server } from "./stellar";
+import { server } from "./stellar";
 
 export const publishedContract =
   "CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7";
 
 // Read-only deployment check. No account credentials or transaction submission.
 export function check() {
-  return inspect(
-    process.env.STELLAR_ESCROW || publishedContract,
-    process.env.STELLAR_ADMIN,
-  );
+  if (
+    !process.env.STELLAR_ESCROW ||
+    process.env.STELLAR_ESCROW === publishedContract
+  )
+    throw Error("New event-enabled escrow required");
+  return inspect(process.env.STELLAR_ESCROW, process.env.STELLAR_ADMIN);
 }
 async function inspect(address: string, expectedAdmin?: string) {
   const network = await server.getNetwork();
@@ -67,54 +68,8 @@ async function inspect(address: string, expectedAdmin?: string) {
   };
 }
 
-// The public transaction linked from docs/index.html confirms delivery 3.
-// Keep this fixture independent of all application accounts and write settings.
-export async function demo() {
-  const deployment = await inspect(publishedContract);
-  const id = "3".padStart(64, "0");
-  const key = deliveryKey(publishedContract, id);
-  const { entries, latestLedger } = await server.getLedgerEntries(key);
-  const entry = entries[0];
-  if (
-    !entry ||
-    entry.key.toXDR("base64") !== key.toXDR("base64") ||
-    entry.val.type !== "contractData"
-  )
-    throw Error("Demo delivery unavailable");
-  const { status, split, token } = scValToNative(entry.val.contractData.val);
-  if (
-    status?.[0] !== "Released" ||
-    split?.rider !== 240000000n ||
-    split.merchant !== 32000000n ||
-    split.platform !== 8000000n
-  )
-    throw Error("Unexpected demo record");
-  return {
-    network: "testnet",
-    readOnly: true,
-    contract: deployment.address,
-    latestLedger,
-    declaredEvents: deployment.declaredEvents,
-    batchFunding: deployment.batchFunding,
-    delivery: {
-      id,
-      status: "released",
-      token,
-      asset:
-        token === Asset.native().contractId(Networks.TESTNET)
-          ? "XLM"
-          : "unverified",
-      split: {
-        rider: String(split.rider),
-        merchant: String(split.merchant),
-        platform: String(split.platform),
-      },
-    },
-  };
-}
-
 if (require.main === module) {
-  const probe = process.argv.includes("--demo") ? demo() : check();
+  const probe = check();
   probe
     .then((result) => console.log(JSON.stringify(result, null, 2)))
     .catch((e) => {

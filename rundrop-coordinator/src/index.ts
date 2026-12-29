@@ -24,29 +24,16 @@ import { AuthController, db, identity } from "./auth";
 import { postgresStore, scope } from "./postgres";
 import { ManagementController } from "./management";
 import { EscrowController, startReconciliation } from "./escrow";
-import { check, demo } from "./check-contract";
+import { check } from "./check-contract";
 import { config } from "./stellar";
 import { NotificationController, inbox, startUpdates } from "./notifications";
 import { mode } from "./channels";
 import { AdminController, overview } from "./admin";
+import { feeBps } from "./fee";
 import { createApp } from "./server";
 
 @Controller()
 class DashboardController {
-  private probe?: { expires: number; result: ReturnType<typeof demo> };
-  @Get("testnet/demo")
-  async publishedDemo() {
-    if (!this.probe || Date.now() >= this.probe.expires)
-      this.probe = { expires: Date.now() + 60000, result: demo() };
-    try {
-      return await this.probe.result;
-    } catch {
-      throw new ServiceUnavailableException(
-        "Published testnet demo is unavailable",
-      );
-    }
-  }
-
   @Get("healthz") async health() {
     return {
       ok: true,
@@ -139,6 +126,7 @@ class DashboardController {
         account.role === "ADMIN" ? await overview(account, window) : undefined,
       profile: account,
       inbox: await inbox(account.id),
+      platformFeeBps: feeBps(),
       channels: mode(),
       role: account.role,
       counts,
@@ -162,6 +150,7 @@ class DashboardController {
 })
 class CoordinatorModule {}
 async function bootstrap() {
+  feeBps();
   const channels = mode();
   if (channels) codeKey();
   if (verificationRequired() && !mailReady())
@@ -172,6 +161,14 @@ async function bootstrap() {
   }
   await db.$connect();
   const app = await NestFactory.create(CoordinatorModule);
+  if (process.env.RENDER === "true")
+    app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  if (process.env.FRONTEND_ORIGIN)
+    app.enableCors({
+      origin: process.env.FRONTEND_ORIGIN,
+      allowedHeaders: ["Authorization", "Content-Type"],
+      exposedHeaders: ["X-Request-Id"],
+    });
   app.enableShutdownHooks();
   app.useGlobalFilters(new SafeErrors());
   app.use(headers);

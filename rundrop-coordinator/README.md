@@ -5,20 +5,17 @@ tracks escrow, and maintains the notification inbox.
 
 ## Receiver code delivery and notifications
 
-POST /deliveries requires receiverType (myself or other) and receiverChannel
-(email or sms). For myself complete your profile name and selected contact.
-For other include receiverName and receiverContact. GET /riders?q=Ada
-returns active riders with wallets. Submit the selected wallet as rider.
-GET /deliveries/{id} exposes codeState, never the contact, name or code.
-Manual mode disables code delivery and cannot complete a real handoff.
-Run npm run build then node export-docs.cjs for the offline Swagger export.
+For the sprint use RUNDROP_STAGE=testnet and NOTIFICATION_MODE=manual.
+POST /deliveries requires receiverType (myself or other). Use the profile name
+for myself or pass receiverName for other. Omit receiverChannel and receiverContact.
+The funder receives code.preimageHex and QR in the 201 response only. Save it
+privately before funding. Share only with the intended receiver after funding.
+No recovery is available. If lost before funding, leave that record unfunded.
+No email, SMS or pending salt is created. See ../STAGING.md for Render.
 
-### Configuration
+### Future provider mode (disabled for this sprint)
 
-The default local API uses manual mode. GET /healthz reports receiverMode.
-The coordinator requires provider mode for configured Stellar testnet or
-NODE_ENV=production. Set NOTIFICATION_MODE=provider in the coordinator's
-ignored .env and configure one or both providers. Restart the API to apply.
+Review code custody before enabling this mode outside staging.
 
 | Channel | Environment variables | Receiver contact |
 |---|---|---|
@@ -160,7 +157,7 @@ For an admin use ADMIN and the email with no wallet. Choose a unique password.
 Run npm test for unit tests. Run npm run db:deploy after pulling migrations.
 
 `POST /deliveries` body: `funder`, `rider`, `merchant`, `platform`, `token` (all
-Stellar addresses), `split` (`{ rider, merchant, platform }` as stroop strings,
+Stellar addresses), `split` (`{ rider, merchant }` as stroop strings,
 rider > 0), `timeoutLedger` (absolute ledger sequence), receiver fields above and optional `package`. Amounts are strings, not numbers, to stay i128-safe.
 
 ## Administration
@@ -211,7 +208,7 @@ not authorize spending. The application flow requires a linked wallet.
 
 Include pickup and dropoff together in POST /deliveries. Both are optional
 for older clients. The dashboard requires both. Assignment is fixed at creation
-because the rider wallet is also part of the escrow arguments. Manual mode never exposes a code.
+because the rider wallet is also part of the escrow arguments. Manual mode shows the funder the code once.
 
 Only the assigned rider can PATCH /deliveries/:id/progress. Send stage in order
 from ASSIGNED to PICKED_UP, IN_TRANSIT and finally DELIVERED. Include preimage
@@ -241,7 +238,7 @@ record can never be submitted to Stellar. A testnet record remains bound to
 its contract even when configuration is removed. Partial configuration fails
 startup. There is no mainnet mode.
 
-Run `npm run check:contract` for a read-only check of the README deployment.
+Run `npm run check:contract` for a read-only check of the new configured deployment.
 It checks the network, instance administrator and method argument names
 against the deployed Wasm. It does not audit the code or verify token identity.
 On Node 24 behind an HTTP proxy set NODE_USE_ENV_PROXY=1 when needed.
@@ -265,8 +262,7 @@ Restart the API. Configured startup repeats the deployment check. Use separate
 Freighter testnet accounts with XLM for fees and USDC trustlines as needed.
 The creator must link the funding account. Use an absolute future expiry ledger
 from the current testnet sequence. The dashboard uses seven decimal places
-and accepts integer stroops. The operator still needs to verify the split
-manually. No platform percentage is enforced.
+and accepts integer stroops. The server adds PLATFORM_FEE_BPS on the combined rider and merchant amounts.
 
 1. Create and assign a delivery, wait for
    registration, then approve funding in Freighter. Review the token,
@@ -309,8 +305,8 @@ the API in local mode.
 
 ## D2 API checks
 
-GET /deliveries accepts role=funder, rider or operator and address=<Stellar public key>.
-Operator matches the platform payout address. Address alone checks all three roles.
+GET /deliveries accepts role=funder, rider or platform and address=<Stellar public key>.
+Platform matches the platform payout address. Address alone checks all three roles.
 A role alone uses the caller's linked wallet for non-admins. Admins can list all
 deliveries. Filters always intersect the authenticated user's visibility scope.
 GET /healthz includes indexer.status, latestLedger, lastIndexedLedger and lag.
@@ -330,7 +326,7 @@ transfers. A failed run can leave test tokens locked. Inspect the transaction
 hashes before any retry.
 
 From the coordinator directory use a private test-runner environment, separate
-from the API's environment. Supply the five STELLAR settings above plus
+from the API's environment. Supply the five STELLAR settings above and PLATFORM_FEE_BPS plus
 
 - E2E_DATABASE_URL for this disposable database
 - E2E_FUNDER_EMAIL, E2E_FUNDER_PASSWORD and E2E_FUNDER_SECRET
@@ -338,31 +334,11 @@ from the API's environment. Supply the five STELLAR settings above plus
 - E2E_MERCHANT as a testnet public key
 
 Run `E2E_TESTNET=yes npm run test:testnet`. Without the flag it skips.
-The driver starts the API on loopback port 8898 with an in-memory receiver
-mailbox. It supplies only the creator key to the API. It uses real testnet
+The driver starts the API on loopback port 8898 in manual mode. It supplies only the creator key to the API. It uses real testnet
 RPC for registration, wallet funding and confirmation. It requires applied
 events, API status and exact token balance increases of 240000000, 32000000
-and 8000000 stroops for rider, merchant and platform respectively. Keep the
+and the configured platform fee in stroops for rider, merchant and platform respectively. Keep the
 JSON lines with delivery ID, three transaction hashes and payout results for
 review. Test records remain in the isolated database. No real email is sent.
 
 Run `npm run test:escrow` for simulated settlement checks.
-
-## Read the existing testnet deployment
-
-Run `npm run check:demo` from rundrop-coordinator. This uses the TypeScript
-Stellar SDK with no local Rust compiler, signer, provider or database required.
-Set NODE_USE_ENV_PROXY=1 on Node 24 if your network requires its HTTP proxy.
-A running coordinator also exposes `GET /testnet/demo` with a 60-second cache.
-Both check the published contract from the sprint spec and read delivery 3,
-identified by the [public demo transaction](https://stellar.expert/explorer/testnet/tx/5052b79ed46bb71ba2272fc50748e2ecfe82b16e37b08e0037b30b78b859fcbb).
-They verify the released status and recorded payout amounts. The asset on
-that delivery is native testnet XLM. This historical record does not verify
-current balances, USDC settlement or event indexing. Testnet resets or
-archival may make the fixture unavailable.
-
-Keep STELLAR_ESCROW and the other write settings unset for this check.
-The read-only probe stays pinned to the documented deployment, even when
-a different contract is configured for application deliveries. Dre owns
-the Rust source and deployment. For a new deployment use check:contract
-with the full confirmed settings and rerun the D2 acceptance test.

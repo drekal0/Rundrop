@@ -12,7 +12,6 @@ const valid = {
   split: {
     rider: "24_0000000".replace("_", ""),
     merchant: "3_2000000".replace("_", ""),
-    platform: "8000000",
   },
   timeoutLedger: 1000,
   package: "1x parcel",
@@ -34,17 +33,17 @@ describe("coordinator API", () => {
     app = makeApp();
   });
 
-  it("creates a delivery and withholds the code", async () => {
+  it("creates a delivery and shows the code once", async () => {
     const res = await request(app).post("/deliveries").send(valid);
     expect(res.status).toBe(201);
     expect(res.body.delivery.id).toMatch(/^[0-9a-f]{64}$/);
     expect(res.body.delivery.codeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(res.body.delivery.status).toBe("created");
-    expect(res.body.code).toBeUndefined();
+    expect(res.body.code.preimageHex).toMatch(/^[a-f0-9]{32}$/);
     expect(res.body.delivery.receiverContact).toBeUndefined();
     // onchain args mirror the delivery
     expect(res.body.onchain.code_hash).toBe(res.body.delivery.codeHash);
-    expect(res.body.onchain.split).toEqual(valid.split);
+    expect(res.body.onchain.split).toMatchObject(valid.split);
   });
 
   it("never exposes the preimage through read endpoints", async () => {
@@ -56,6 +55,7 @@ describe("coordinator API", () => {
     const blob = JSON.stringify(one.body) + JSON.stringify(list.body);
 
     expect(blob).not.toContain("preimage");
+    expect(blob).not.toContain(created.code.preimageHex);
   });
   it("uses only profile details for myself", async () => {
     const { receiverContact, receiverName, ...body } = valid;
@@ -72,7 +72,7 @@ describe("coordinator API", () => {
     await request(app).post("/deliveries").send(self).expect(201);
     await request(app)
       .post("/deliveries")
-      .send({ ...valid, receiverChannel: "email" })
+      .send({ ...valid, split: { ...valid.split, platform: "0" } })
       .expect(400);
   });
   it("rejects a wrong code", async () => {
@@ -85,6 +85,22 @@ describe("coordinator API", () => {
     expect(bad.body.valid).toBe(false);
   });
 
+  it("adds basis points to the subtotal using exact integer arithmetic", async () => {
+    const old = process.env.PLATFORM_FEE_BPS;
+    try {
+      process.env.PLATFORM_FEE_BPS = "250";
+      const res = await request(app)
+        .post("/deliveries")
+        .send({
+          ...valid,
+          split: { rider: "9007199254740993", merchant: "10" },
+        });
+      expect(res.body.onchain.split.platform).toBe("225179981368525");
+    } finally {
+      if (old === undefined) delete process.env.PLATFORM_FEE_BPS;
+      else process.env.PLATFORM_FEE_BPS = old;
+    }
+  });
   it("rejects invalid create bodies", async () => {
     const noRider = await request(app)
       .post("/deliveries")
