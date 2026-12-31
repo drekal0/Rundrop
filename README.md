@@ -57,7 +57,7 @@ fund → confirm-with-code → split settlement executed end to end against it �
 locked payment released only on a valid delivery code and split atomically to
 rider, merchant, and platform.
 
-- **Contract ID:** `CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7`
-- **Explorer:** https://stellar.expert/explorer/testnet/contract/CBEPKUUEOSRWYGB3J3UMEJ3C45JUSV3VZBOFUTGETFLGRI5WPRG2AOP7
+- **Contract ID:** `CCBTQ6KFRP2XIUVKVLBBXN5JWJ73JK4SD6AJAUPPCGIKLCLKQH4Y25R7`
+- **Explorer:** https://stellar.expert/explorer/testnet/contract/CCBTQ6KFRP2XIUVKVLBBXN5JWJ73JK4SD6AJAUPPCGIKLCLKQH4Y25R7
 
 **Live demo:** [rundrop on Stellar testnet](https://drekal0.github.io/Rundrop/)

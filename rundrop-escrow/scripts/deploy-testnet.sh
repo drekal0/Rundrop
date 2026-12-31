@@ -38,6 +38,31 @@ invoke() { # invoke <signer> <function and args...>
   send stellar contract invoke --id "$CONTRACT" --source "$signer" --send yes -- "$@"
 }
 
+# Writes everything known so far. Called after each step from the token setup onwards, so
+# a dropped connection doesn't lose the details of a contract that is already live.
+SAMPLES=
+save() { # save [<name> <transaction hash>]
+  if [[ $# -eq 2 ]]; then
+    SAMPLES+="${SAMPLES:+,}"$'\n'"    \"$1\": \"$2\""
+  fi
+  mkdir -p deployments
+  cat >"$OUT" <<JSON
+{
+  "network": "testnet",
+  "contract": "$CONTRACT",
+  "wasmSha256": "$(sha256sum "$WASM" | cut -d' ' -f1)",
+  "admin": "$(address rundrop-admin)",
+  "platform": "$(address rundrop-platform)",
+  "testUsdc": {
+    "asset": "$ASSET",
+    "contract": "$TOKEN"
+  },
+  "sampleTransactions": {${SAMPLES}
+  }
+}
+JSON
+}
+
 command -v stellar >/dev/null || die "install the Stellar CLI first: https://developers.stellar.org/docs/tools/cli"
 if [[ -e $OUT && ${1:-} != --force ]]; then
   die "$OUT already exists. Use --force to deploy a new contract."
@@ -77,6 +102,8 @@ done
 send stellar contract invoke --id "$TOKEN" --source rundrop-issuer --send yes -- \
   mint --to "$(address rundrop-funder)" --amount 1000000000
 
+save
+
 step "Running a sample settlement"
 LEDGER=$(stellar ledger latest --output json | grep -oE '"sequence": *[0-9]+' | grep -oE '[0-9]+')
 IDS=()
@@ -94,34 +121,13 @@ for _ in 1 2; do
   IDS+=("$id")
   CODES+=("$code")
 done
-CREATE_TX=$TX
+save createDelivery "$TX"
 invoke rundrop-funder fund_batch --delivery_ids "[\"${IDS[0]}\",\"${IDS[1]}\"]"
-FUND_TX=$TX
+save fundBatch "$TX"
 invoke rundrop-rider confirm_delivery --delivery_id "${IDS[0]}" --preimage "${CODES[0]}"
-CONFIRM_TX=$TX
+save confirmDelivery "$TX"
 invoke rundrop-funder cancel --delivery_id "${IDS[1]}"
-CANCEL_TX=$TX
-
-mkdir -p deployments
-cat >"$OUT" <<JSON
-{
-  "network": "testnet",
-  "contract": "$CONTRACT",
-  "wasmSha256": "$(sha256sum "$WASM" | cut -d' ' -f1)",
-  "admin": "$(address rundrop-admin)",
-  "platform": "$(address rundrop-platform)",
-  "testUsdc": {
-    "asset": "$ASSET",
-    "contract": "$TOKEN"
-  },
-  "sampleTransactions": {
-    "createDelivery": "$CREATE_TX",
-    "fundBatch": "$FUND_TX",
-    "confirmDelivery": "$CONFIRM_TX",
-    "cancel": "$CANCEL_TX"
-  }
-}
-JSON
+save cancel "$TX"
 
 step "Done. Public details are in rundrop-escrow/$OUT"
 cat "$OUT"
