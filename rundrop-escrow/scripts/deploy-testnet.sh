@@ -9,6 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export STELLAR_NETWORK=testnet
+# The most to bid per transaction, in stroops (0.1 test XLM). The CLI default of 100 is
+# refused when testnet is busy.
+export STELLAR_INCLUSION_FEE="${STELLAR_INCLUSION_FEE:-1000000}"
 OUT=deployments/testnet.json
 LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
