@@ -1,0 +1,2 @@
+# Keep Unix line endings so the scripts run from a Windows checkout under WSL.
+*.sh text eol=lf
