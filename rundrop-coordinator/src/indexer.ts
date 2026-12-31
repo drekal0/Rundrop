@@ -13,9 +13,21 @@ export async function indexPage(
   worker: Worker,
   client = server,
 ) {
+  const initial = process.env.STELLAR_START_LEDGER;
   const start = worker.cursor
     ? { cursor: worker.cursor }
-    : { startLedger: (await client.getHealth()).oldestLedger };
+    : {
+        startLedger:
+          initial === undefined
+            ? (await client.getHealth()).oldestLedger
+            : Number(initial),
+      };
+  if (
+    "startLedger" in start &&
+    (!Number.isSafeInteger(start.startLedger) || (start.startLedger ?? 0) <= 0)
+  )
+    throw Error("Invalid starting ledger");
+
   const page = await client.getEvents({
     ...start,
     limit: 100,
@@ -153,8 +165,12 @@ export async function applyEvents(contract: string, refresh = sync) {
   }
   return { errors };
 }
+function indexName(contract: string) {
+  const first = process.env.STELLAR_START_LEDGER;
+  return "index:" + contract + (first ? ":" + first : "");
+}
 export function startIndexer(contract: string) {
-  schedule("index:" + contract, 5, (w) => indexPage(contract, w));
+  schedule(indexName(contract), 5, (w) => indexPage(contract, w));
   schedule("apply:" + contract, 5, () => applyEvents(contract));
 }
 
@@ -175,7 +191,7 @@ export async function indexHealth(contract?: string) {
   if (!contract) return { status: "disabled", ...unavailable };
   try {
     const [w, oldest, failed] = await Promise.all([
-      db.worker.findUnique({ where: { name: "index:" + contract } }),
+      db.worker.findUnique({ where: { name: indexName(contract) } }),
       db.chainEvent.aggregate({
         where: { contract, state: { in: ["pending", "failed"] } },
         _min: { ledger: true },

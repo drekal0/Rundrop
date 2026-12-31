@@ -178,7 +178,7 @@ async function main() {
     merchant: recipients[1],
     platform: recipients[2],
     token: env.STELLAR_TOKEN,
-    timeoutLedger: (await server.getLatestLedger()).sequence + 720,
+    deadlineHours: 24,
     split: {
       rider: String(amounts[0]),
       merchant: String(amounts[1]),

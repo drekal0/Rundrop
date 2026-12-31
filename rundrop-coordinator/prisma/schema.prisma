@@ -86,6 +86,8 @@ model Delivery {
   token           String
   split           Json
   codeHash        String
+  deadlineHours Int?
+  estimatedDeadlineAt DateTime?
   timeoutLedger   BigInt
   status          Status              @default(created)
   package         String?

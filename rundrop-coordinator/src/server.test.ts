@@ -13,7 +13,7 @@ const valid = {
     rider: "24_0000000".replace("_", ""),
     merchant: "3_2000000".replace("_", ""),
   },
-  timeoutLedger: 1000,
+
   package: "1x parcel",
   receiverType: "other",
   receiverName: "Sam",
@@ -24,7 +24,10 @@ const valid = {
 let store: InMemoryStore;
 function makeApp() {
   store = new InMemoryStore();
-  return createApp(async () => ({ store, role: "USER" }));
+  return createApp(
+    async () => ({ store, role: "USER" }),
+    async () => 6500000,
+  );
 }
 
 describe("coordinator API", () => {
@@ -60,11 +63,18 @@ describe("coordinator API", () => {
   it("uses only profile details for myself", async () => {
     const { receiverContact, receiverName, ...body } = valid;
     const self = { ...body, receiverType: "myself" };
-    const app = createApp(async () => ({
-      store,
-      role: "USER",
-      profile: { name: "Sam", phone: receiverContact, email: "me@example.org" },
-    }));
+    const app = createApp(
+      async () => ({
+        store,
+        role: "USER",
+        profile: {
+          name: "Sam",
+          phone: receiverContact,
+          email: "me@example.org",
+        },
+      }),
+      async () => 6500000,
+    );
     await request(app)
       .post("/deliveries")
       .send({ ...self, receiverContact })
@@ -100,6 +110,45 @@ describe("coordinator API", () => {
       if (old === undefined) delete process.env.PLATFORM_FEE_BPS;
       else process.env.PLATFORM_FEE_BPS = old;
     }
+  });
+  it.each([
+    [6, 4320],
+    [12, 8640],
+    [24, 17280],
+    [undefined, 17280],
+  ])("calculates deadline %s", async (deadlineHours, delta) => {
+    const res = await request(app)
+      .post("/deliveries")
+      .send({ ...valid, deadlineHours })
+      .expect(201);
+    const d = res.body.delivery;
+    expect(d.timeoutLedger).toBe(6500000 + delta);
+    expect(res.body.onchain.timeout_ledger).toBe(d.timeoutLedger);
+    expect(Date.parse(d.estimatedDeadlineAt) - Date.parse(d.createdAt)).toBe(
+      (deadlineHours ?? 24) * 3600000,
+    );
+  });
+  it.each([1, 0, 7, 48, "6", null, false, []])(
+    "rejects invalid hours %s",
+    async (deadlineHours) => {
+      await request(app)
+        .post("/deliveries")
+        .send({ ...valid, deadlineHours })
+        .expect(400);
+    },
+  );
+  it("fails closed on RPC failure", async () => {
+    const broken = createApp(
+      async () => ({ store, role: "USER" }),
+      async () => {
+        throw Error();
+      },
+    );
+    broken.use((e: any, _req: any, res: any, _next: any) =>
+      res.sendStatus(e.getStatus()),
+    );
+    await request(broken).post("/deliveries").send(valid).expect(503);
+    expect(await store.list()).toHaveLength(0);
   });
   it("rejects invalid create bodies", async () => {
     const noRider = await request(app)

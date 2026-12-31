@@ -7,7 +7,7 @@ databases expire. Use synthetic data only. No production customers or real funds
 
 Render injects the internal PostgreSQL connection string and PORT. External DB ingress
 is disabled. Startup applies migrations before binding HTTP. Check /readyz for ready=true
-and /healthz for manual mode and disabled indexing. Use the actual Render service URL as
+and /healthz for manual mode and indexer status. Use the actual Render service URL as
 API_BASE_URL for Sam's Next.js server. A direct browser client also requires setting
 FRONTEND_ORIGIN to its exact origin. Do not enable wildcard CORS.
 
@@ -37,8 +37,7 @@ operator provisioning workflow. The server does not create a default administrat
 
 ## Testnet activation
 
-Wait for the new event-enabled contract, token SAC, classic asset code and issuer,
-platform and admin public keys, confirmed fee and sample transaction. Configure
+Use the public testnet values in render.yaml and configure
 trustlines for the funder, rider, merchant and platform before test USDC funding.
 The dedicated registration key only needs XLM. Inject only STELLAR_CREATOR_SECRET
 into the backend. Keep payer, merchant and rider secrets outside the service.
@@ -75,3 +74,18 @@ to try requests against the staging database. Import /openapi.json into Postman.
 Use test credentials only. POST and PATCH operations can change staging data.
 Keep NODE_ENV=production for production deployments. Set API_DOCS=off to hide
 the reference on any non-production deployment.
+
+## Delivery deadlines and staging access
+
+POST /deliveries accepts numeric deadlineHours of 6, 12 or 24 (default 24).
+Omit timeoutLedger. Show estimatedDeadlineAt as an estimate from creation.
+The backend queries the latest ledger and adds 720 ledgers per hour. Retry
+after a 503 if RPC is unavailable. Funding does not restart the clock.
+Use 300 bps (3%) on staging. Index from 6538890 and resume from the saved
+cursor. Changing STELLAR_START_LEDGER starts a fresh scan for the contract.
+
+Set STAGING_ADMIN_EMAIL and STAGING_ADMIN_PASSWORD_HASH privately together
+on testnet staging only. Use sam-<24 lowercase hex digits>@example.invalid
+and the output of auth.hash. Existing identities are never elevated or reset.
+After creation remove both variables. To revoke access also suspend the
+account and revoke its sessions. No Stellar signing key is granted.

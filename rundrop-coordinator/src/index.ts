@@ -20,6 +20,7 @@ import {
 import { NestFactory } from "@nestjs/core";
 import { rateLimit } from "express-rate-limit";
 import type { Request, Response, NextFunction } from "express";
+import { provisionStagingAdmin } from "./staging-admin";
 import { WalletAuthController } from "./wallet-auth";
 import { AuthController, db, identity } from "./auth";
 import { postgresStore, scope } from "./postgres";
@@ -94,6 +95,8 @@ class DashboardController {
         registered: true,
         codeHash: true,
         checkedLedger: true,
+        deadlineHours: true,
+        estimatedDeadlineAt: true,
         timeoutLedger: true,
         split: true,
         merchant: true,
@@ -162,6 +165,7 @@ async function bootstrap() {
     await check();
   }
   await db.$connect();
+  await provisionStagingAdmin();
   const app = await NestFactory.create(CoordinatorModule);
   if (process.env.RENDER === "true")
     app.getHttpAdapter().getInstance().set("trust proxy", 1);

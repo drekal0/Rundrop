@@ -29,6 +29,8 @@ export interface Delivery {
   token: string; // USDC Stellar Asset Contract address
   split: Split;
   codeHash: string; // 32-byte hex = sha256(preimage). Public — safe to store/expose.
+  deadlineHours?: number | null;
+  estimatedDeadlineAt?: string | null;
   timeoutLedger: number;
   status: DeliveryStatus;
   pickup?: string;

@@ -28,8 +28,18 @@ services:
         value: manual
       - key: RUNDROP_STAGE
         value: testnet
+      - key: STELLAR_ESCROW
+        value: "CCBTQ6KFRP2XIUVKVLBBXN5JWJ73JK4SD6AJAUPPCGIKLCLKQH4Y25R7"
+      - key: STELLAR_TOKEN
+        value: "CCOIB4QIWF5AMDJ64TH2N3F5PI3OGPPTPREKVHE5QRODHIHKLMUGROSF"
+      - key: STELLAR_PLATFORM
+        value: "GDMA7MVRCGE2TP7JWDYSEANQZJ6L5F3G34XB67WOLJMIKZGK5YVLF7WH"
+      - key: STELLAR_ADMIN
+        value: "GDN4OE6UQ75XG4PVPDFH5EYZVDIX47TF5BH4CCVLKKEN5CYKFZV6KNM2"
       - key: PLATFORM_FEE_BPS
-        value: "0"
+        value: "300"
+      - key: STELLAR_START_LEDGER
+        value: "6538890"
       - key: DATABASE_URL
         fromDatabase:
           name: rundrop-staging-db

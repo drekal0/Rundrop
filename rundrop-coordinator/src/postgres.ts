@@ -24,6 +24,7 @@ function view(row: Row): Delivery {
   return {
     ...fields,
     split: row.split as unknown as Split,
+    estimatedDeadlineAt: row.estimatedDeadlineAt?.toISOString() ?? null,
     timeoutLedger: Number(row.timeoutLedger),
     pickup: row.pickup ?? undefined,
     dropoff: row.dropoff ?? undefined,

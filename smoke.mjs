@@ -139,7 +139,7 @@ try {
     receiverName: "Sam",
     receiverChannel: "email",
     receiverContact: "private@example.invalid",
-    timeoutLedger: 100,
+    deadlineHours: 12,
     split: { rider: "10", merchant: "80" },
   };
   await call("/deliveries", 403, rider, payload);

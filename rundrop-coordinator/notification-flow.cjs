@@ -55,7 +55,7 @@ async function run() {
   const app = createApp(async () => ({
     role: actor.role,
     store: postgresStore(actor),
-  }));
+  }),async()=>100);
   const create = (receiverContact) =>
     request(app)
       .post("/deliveries")
@@ -70,7 +70,7 @@ async function run() {
         token: "t",
         platform: "p",
         split: { rider: "1", merchant: "2" },
-        timeoutLedger: 100,
+        deadlineHours: 6,
       });
   app.use((err, req, res, next) =>
     res.status(err.getStatus?.() || 500).json({ message: err.message }),
@@ -160,7 +160,7 @@ async function run() {
   await require("./dist/codes").flushCodes({ contract: ownerId }, async () => ({
     registered: true,
     status: "funded",
-    checkedLedger: 101,
+    checkedLedger: 4421,
   }));
   assert.equal(messages.length, before);
   assert.equal(

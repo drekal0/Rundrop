@@ -290,7 +290,13 @@ route(
     platform: text,
     token: text,
     funder: text,
-    timeoutLedger: { type: "integer", minimum: 1, maximum: 4294967295 },
+    deadlineHours: {
+      type: "integer",
+      enum: [6, 12, 24],
+      default: 24,
+      description:
+        "Estimated duration from creation. Never send a ledger number.",
+    },
     split,
     pickup: text,
     dropoff: text,
@@ -310,6 +316,7 @@ route(
     "receiverContact",
     "receiverName",
     "receiverChannel",
+    "deadlineHours",
   ],
 );
 route(
@@ -366,7 +373,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.4.0",
+    version: "0.5.0",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -432,6 +439,7 @@ const input = (paths["/deliveries"].post as any).requestBody.content[
   "application/json"
 ];
 const props = input.schema.properties;
+input.schema.additionalProperties = false;
 input.schema.oneOf = [
   obj({ receiverType: actions("myself") }),
   obj({ receiverType: actions("other") }, ["receiverName"]),
@@ -446,6 +454,12 @@ const states = actions("created", "funded", "released", "refunded", "disputed");
 const tx = { hash: text, state: text, action: text };
 const delivery = {
   ...terms,
+  deadlineHours: { ...terms.deadlineHours, nullable: true },
+  estimatedDeadlineAt: {
+    ...date,
+    description: "Approximate UTC deadline, determined by ledger close times.",
+  },
+  timeoutLedger: int,
   split,
   receiverType: nullable,
   id: text,
@@ -521,8 +535,10 @@ const base = {
   merchant: "G…MERCHANT",
   platform: "G…PLATFORM",
   token: "C…TOKEN",
-  split: { rider: "20000000", merchant: "75000000", platform: "0" },
-  timeoutLedger: 12345720,
+  split: { rider: "20000000", merchant: "75000000", platform: "2850000" },
+  deadlineHours: 24,
+  timeoutLedger: 12362280,
+  estimatedDeadlineAt: "2026-12-02T09:00:00Z",
   pickup: "Market Road",
   dropoff: "Palm Avenue",
 };
@@ -535,8 +551,9 @@ props.split = {
     merchant: split.properties.merchant,
   },
 };
+const { timeoutLedger, estimatedDeadlineAt, ...requestBase } = base;
 const request = {
-  ...base,
+  ...requestBase,
   split: { rider: base.split.rider, merchant: base.split.merchant },
 };
 const self = { ...request, receiverType: "myself" };
@@ -804,7 +821,7 @@ get(
     profile,
     inbox,
     role: "USER",
-    platformFeeBps: 0,
+    platformFeeBps: 300,
     channels: null,
     testnet: null,
     counts,

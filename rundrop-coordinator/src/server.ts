@@ -1,3 +1,4 @@
+import { deadline } from "./deadline";
 import { StrKey } from "@stellar/stellar-sdk";
 import { pagination } from "./http";
 import { dispatch } from "./channels";
@@ -50,6 +51,7 @@ export function createApp(
     wallet?: string | null;
     role: import("@prisma/client").Role;
   }>,
+  latest?: () => Promise<number>,
 ): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -121,16 +123,17 @@ export function createApp(
       });
     }
     if (
-      !Number.isInteger(b.timeoutLedger) ||
-      b.timeoutLedger <= 0 ||
-      b.timeoutLedger > 4294967295
-    ) {
-      return res.status(400).json({
-        error:
-          "timeoutLedger must be a positive integer (absolute ledger sequence)",
-      });
-    }
-
+      [
+        "timeoutLedger",
+        "timeout_ledger",
+        "estimatedDeadlineAt",
+        "hours",
+        "deadline",
+      ].some((k) => k in b)
+    )
+      return res
+        .status(400)
+        .json({ error: "Use deadlineHours only (6, 12 or 24)" });
     const id = toHex(randomBytes(32));
     const self = b.receiverType === "myself";
     if (!self && b.receiverType !== "other")
@@ -162,6 +165,7 @@ export function createApp(
         .json({ error: "Receiver name and contact required" });
     if (provider && channelFor(contact) !== b.receiverChannel)
       return res.status(400).json({ error: "Receiver channel mismatch" });
+    const timing = await deadline(b.deadlineHours, latest);
     const salt = provider ? randomBytes(32).toString("hex") : undefined;
     const preimage = salt ? derive(id, contact, salt) : generatePreimage();
     const codeHash = toHex(hashPreimage(preimage));
@@ -178,14 +182,13 @@ export function createApp(
       pickup: b.pickup?.trim(),
       dropoff: b.dropoff?.trim(),
       stage: "ASSIGNED",
-      timeoutLedger: b.timeoutLedger,
+      ...timing,
       status: "created",
       package: typeof b.package === "string" ? b.package : undefined,
       receiverName: name.trim(),
       receiverType: b.receiverType,
       receiverContact: provider ? contact : undefined,
       codeState: salt ? "pending" : "shown_once",
-      createdAt: new Date().toISOString(),
     };
     const route = { ...dispatch(id, contact, toHex(preimage)), salt };
     const encoded = preimage.toString("base64url");
