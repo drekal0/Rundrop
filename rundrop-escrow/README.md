@@ -4,14 +4,15 @@ A code-gated USDC escrow contract for dispatch delivery, on Soroban.
 
 Payment for a delivery is locked in the contract and released only when the rider
 submits the receiver's code. The code is a hashlock preimage: the contract stores
-`sha256(preimage)` at funding time and pays out only when someone presents a
+`sha256(preimage)` when the delivery is created and pays out only when someone presents a
 `preimage` that hashes to it. On release, the locked USDC splits atomically to the
 rider, the merchant, and the platform in a single transaction. Nothing is held by
 an app server — the contract holds the money.
 
-This is Milestone 1 of the Rundrop MVP: the settlement core, deployed to testnet,
-verified by a full test suite. Everything else (backend coordinator, the three
-frontend surfaces, QR delivery, SEP-24 off-ramp) plugs into the interface below.
+The current version, with events and batch funding, is live on testnet. Its contract ID,
+the test USDC token and sample transactions are in
+[`deployments/testnet.json`](./deployments/testnet.json). The backend and the app plug
+into the interface below.
 
 ## Why a hashlock
 
@@ -27,7 +28,7 @@ brute-forceable and must not be the on-chain secret.
 
 ```
 create_delivery ──▶ Pending
-                      │ fund (funder authorizes, USDC pulled in)
+                      │ fund / fund_batch (funder authorizes, USDC pulled in)
                       ▼
                     Funded ──── confirm_delivery(preimage ✓) ──▶ Released (split paid)
                       │  │
@@ -100,17 +101,20 @@ and, on unwind, the refund always returns to that funder. No second contract.
 
 ## Build, test, deploy
 
-Tested against `soroban-sdk` 21.7.6. The committed `Cargo.lock` gives a reproducible
-build; if you regenerate it, keep the two dalek pins in `Cargo.toml` (see the note
-there) or bump to a newer `soroban-sdk`.
+Tested against `soroban-sdk` 25.3.2, as pinned in the committed `Cargo.lock`.
 
 ```bash
 # Unit tests (native — no wasm target needed)
 cargo test
 
-# Deploy to testnet (needs the Stellar CLI and `rustup target add wasm32v1-none`)
-scripts/deploy-testnet.sh
+# Deploy a new contract to testnet
+# (needs the Stellar CLI and `rustup target add wasm32v1-none`)
+scripts/deploy-testnet.sh --force
 ```
+
+**Don't redeploy unless you mean to.** Every run creates a new contract with a new ID, and
+the backend and app then have to switch to it. The script stops if
+`deployments/testnet.json` exists, unless you pass `--force`.
 
 The script deploys and initializes the contract, creates a test USDC token, and runs a
 sample settlement: create, `fund_batch`, `confirm_delivery` and `cancel`. It writes the
