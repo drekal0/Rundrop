@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { contractMessage } from "./errors";
-it("maps all eight contract errors without echoing the RPC envelope", () => {
+it("maps all ten contract errors without echoing the RPC envelope", () => {
   const expected = [
     "already initialized",
     "not initialized",
@@ -10,6 +10,8 @@ it("maps all eight contract errors without echoing the RPC envelope", () => {
     "amount",
     "code",
     "timeout",
+    "Empty",
+    "mismatch",
   ];
   expected.forEach((word, i) => {
     const msg = contractMessage(
@@ -20,5 +22,5 @@ it("maps all eight contract errors without echoing the RPC envelope", () => {
     expect(msg).toContain(word);
     expect(msg).not.toContain("sensitive");
   });
-  expect(contractMessage("Error(Contract, #9)")).toBeUndefined();
+  expect(contractMessage("Error(Contract, #11)")).toBeUndefined();
 });

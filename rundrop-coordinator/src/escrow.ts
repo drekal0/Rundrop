@@ -1,3 +1,4 @@
+import { Contract, xdr } from "@stellar/stellar-sdk";
 import { contractMessage } from "./errors";
 import { register } from "./registration";
 import { schedule } from "./jobs";
@@ -5,6 +6,8 @@ import { explanation } from "./admin";
 import { notify } from "./notifications";
 import {
   Body,
+  BadRequestException,
+  ForbiddenException,
   Controller,
   Post,
   Req,
@@ -54,12 +57,12 @@ export async function sync(d: Delivery, eventConfirmation = false) {
       Date.now() > attempt.expiresAt.getTime() + 120000
     ) {
       await db.escrowTransaction.updateMany({
-        where: { hash: attempt.hash, state: "submitted" },
+        where: { hash: attempt.hash, deliveryId: d.id, state: "submitted" },
         data: { state: "unverified" },
       });
     } else if (receipt.status !== "NOT_FOUND") {
       await db.escrowTransaction.update({
-        where: { hash: attempt.hash },
+        where: { hash_deliveryId: { hash: attempt.hash, deliveryId: d.id } },
         data: { state: receipt.status === "SUCCESS" ? "confirmed" : "failed" },
       });
     }
@@ -116,6 +119,141 @@ export async function sync(d: Delivery, eventConfirmation = false) {
   });
   return { ...d, ...snapshot, waiting: waiting > 0 };
 }
+const batchAction = "fund_batch";
+const maxBatch = 10;
+async function batch(actor: import("./auth").Actor, step: string, body: any) {
+  if (actor.role !== "USER" || !actor.wallet)
+    throw new ForbiddenException("Linked funder wallet required");
+  const signer = actor.wallet;
+  if (step === "track") {
+    const hash = body?.hash;
+    if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash))
+      throw new BadRequestException("Invalid transaction hash");
+    const where = { hash, actorId: actor.id, signer, action: batchAction };
+    return db.$transaction(async (store) => {
+      const rows = await store.escrowTransaction.findMany({
+        where,
+        select: { deliveryId: true, state: true },
+      });
+      if (rows.length < 2) throw new NotFoundException();
+      // Events can reach the indexer before the browser reports the hash.
+      const pending = rows.filter((r) => r.state === "prepared").length;
+      if (pending) {
+        const claimed = await store.escrowTransaction.updateMany({
+          where: { ...where, state: "prepared", expiresAt: { gt: new Date() } },
+          data: { state: "submitted" },
+        });
+        if (claimed.count !== pending)
+          throw new ConflictException(
+            "Expired or changed batch. Refresh delivery statuses.",
+          );
+      }
+      if (
+        rows.some(
+          (r) => !["prepared", "submitted", "confirmed"].includes(r.state),
+        )
+      )
+        throw new ConflictException(
+          "Check the transaction on Stellar before retrying",
+        );
+      return {
+        hash,
+        deliveryIds: rows.map((r) => r.deliveryId),
+        state: rows.every((r) => r.state === "confirmed")
+          ? "confirmed"
+          : "submitted",
+      };
+    });
+  }
+  if (step !== "prepare") throw new NotFoundException();
+  const ids: string[] = body?.deliveryIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 2 ||
+    ids.length > maxBatch ||
+    ids.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) ||
+    new Set(ids).size !== ids.length
+  )
+    throw new BadRequestException(
+      "Supply 2 to 10 distinct lowercase delivery IDs",
+    );
+  const c = enabled();
+  const rows = await db.delivery.findMany({
+    where: { id: { in: ids }, ownerId: actor.id, funder: signer },
+  });
+  if (rows.length !== ids.length) throw new NotFoundException();
+  if (
+    rows.some(
+      (d) =>
+        d.escrowContract !== c.contract ||
+        d.token !== c.token ||
+        d.platform !== c.platform ||
+        d.status !== "created",
+    )
+  )
+    throw new ConflictException("Batch contains an ineligible delivery");
+  const snapshots = await Promise.all(rows.map((d) => sync(d)));
+  const latest = BigInt(Math.max(...snapshots.map((d) => d.checkedLedger)));
+  let total = 0n;
+  for (const d of snapshots) {
+    if (
+      d.waiting ||
+      !d.registered ||
+      d.status !== "created" ||
+      latest >= d.timeoutLedger
+    )
+      throw new ConflictException(
+        "Each delivery must be registered, unexpired and awaiting funding",
+      );
+    const { rider, merchant, platform } =
+      d.split as unknown as import("./types").Split;
+    total += BigInt(rider) + BigInt(merchant) + BigInt(platform);
+  }
+  const operation = new Contract(c.contract).call(
+    batchAction,
+    xdr.ScVal.scvVec(
+      ids.map((id) => xdr.ScVal.scvBytes(Buffer.from(id, "hex"))),
+    ),
+  );
+  const tx = await remote(() => prepare({ signer, operation }));
+  const hash = Buffer.from(tx.hash()).toString("hex"),
+    expiresAt = new Date(Number(tx.timeBounds!.maxTime) * 1000);
+  await db.$transaction(async (store) => {
+    await store.escrowTransaction.createMany({
+      data: ids.map((deliveryId) => ({
+        hash,
+        deliveryId,
+        signer,
+        actorId: actor.id,
+        action: batchAction,
+        expiresAt,
+      })),
+      skipDuplicates: true,
+    });
+    const count = await store.escrowTransaction.count({
+      where: {
+        hash,
+        actorId: actor.id,
+        action: batchAction,
+        state: "prepared",
+      },
+    });
+    if (count !== ids.length)
+      throw new ConflictException("Prepare a fresh batch");
+  });
+  return {
+    deliveryIds: ids,
+    totalAmount: total.toString(),
+    token: c.token,
+    xdr: tx.toXDR(),
+    hash,
+    fee: tx.fee,
+    network,
+    signer,
+    expiresAt,
+  };
+}
+
 @Controller("escrow/:id")
 export class EscrowController {
   @Post(":step")
@@ -126,6 +264,7 @@ export class EscrowController {
     @Body() body: any,
   ) {
     const actor = await identity(req);
+    if (id === "batch") return batch(actor, step, body);
     const d = await db.delivery.findFirst({ where: { ...scope(actor), id } });
     if (!d) throw new NotFoundException();
     const c = enabled();
@@ -154,7 +293,7 @@ export class EscrowController {
       const hash = Buffer.from(tx.hash()).toString("hex");
       await db.$transaction(async (store) => {
         const attempt = await store.escrowTransaction.upsert({
-          where: { hash },
+          where: { hash_deliveryId: { hash, deliveryId: id } },
           create: {
             hash,
             actorId: actor.id,
@@ -196,7 +335,7 @@ export class EscrowController {
             hash,
             deliveryId: id,
             actorId: actor.id,
-
+            action: { not: batchAction },
             state: "prepared",
             expiresAt: { gt: new Date() },
           },

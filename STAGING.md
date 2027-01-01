@@ -89,3 +89,24 @@ on testnet staging only. Use sam-<24 lowercase hex digits>@example.invalid
 and the output of auth.hash. Existing identities are never elevated or reset.
 After creation remove both variables. To revoke access also suspend the
 account and revoke its sessions. No Stellar signing key is granted.
+
+## Batch funding (API 0.6.0)
+
+1. Create each delivery individually. Save each receiver code privately when
+   shown. Wait until every delivery is registered and still awaiting funding.
+2. With the funder's bearer token POST /escrow/batch/prepare with
+   `{"deliveryIds":["<64 lowercase hex characters>","<second delivery ID>"]}`.
+   Select 2–10 distinct IDs from the same linked wallet. Use the single
+   delivery endpoint for one. Batches are atomic.
+3. Display totalAmount using seven decimals (2060000 means 0.206 USDC,
+   including platform fees). The network fee is in XLM stroops. Check the
+   signer, Testnet passphrase, contract and ordered IDs before signing xdr
+   once with Freighter. Broadcast the signed envelope via Stellar RPC before
+   expiresAt. Never send private keys to Rundrop.
+4. After broadcast POST /escrow/batch/track with `{"hash":"<prepared hash>"}`.
+   Retry this same request if the connection drops. Check GET /deliveries/{id}
+   for each item before displaying funded or sharing codes. Each delivery
+   keeps its own deadline, confirmation and settlement.
+5. On 400 check IDs, on 403 check wallet and role, on 404 check ownership.
+   On 409 refresh delivery and transaction states before preparing again.
+   If a broadcast result is unclear, look up the hash before retrying.

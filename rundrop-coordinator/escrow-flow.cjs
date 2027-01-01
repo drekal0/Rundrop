@@ -116,7 +116,9 @@ async function run(i, action, method, after) {
   receipt = "NOT_FOUND";
   if (action === "confirm") {
     // Emulate an independent wallet transaction with no coordinator attempt.
-    await db.escrowTransaction.delete({ where: { hash: prepared.hash } });
+    await db.escrowTransaction.delete({
+      where: { hash_deliveryId: { hash: prepared.hash, deliveryId: id } },
+    });
     phase = after;
     ledger++;
     server.getTransaction = async () => ({
@@ -206,6 +208,7 @@ async function main() {
     assert.equal((await read()).registered, true);
     await assert.rejects(call(0, "prepare", { action: "create" }), /wallet/);
     await testIndex();
+    await testBatch();
     mismatch = true;
     await assert.rejects(call(0, "prepare", { action: "fund" }), /terms/);
     mismatch = false;
@@ -359,7 +362,10 @@ async function testIndex() {
     await db.chainEvent.count({ where: { contract, eventId: "foreign" } }),
     0,
   );
-  assert.equal(requests[0].startLedger, 1);
+  assert.equal(
+    requests[0].startLedger,
+    Number(process.env.STELLAR_START_LEDGER ?? 1),
+  );
   assert.equal(requests[1].cursor, String(BigInt(ledger) << 32n) + "-1");
   assert.equal((await require("./dist/indexer").indexHealth(contract)).lag, 1);
   assert.equal(await db.chainEvent.count({ where: { contract } }), 1);
@@ -409,4 +415,87 @@ async function testIndex() {
   await db.chainEvent.deleteMany({
     where: { contract, eventId: { startsWith: "topic-" } },
   });
+}
+
+async function testBatch() {
+  const ids = [
+    randomBytes(32).toString("hex"),
+    randomBytes(32).toString("hex"),
+  ];
+  const batch = (deliveryIds) =>
+    controller.execute(requests[0], "batch", "prepare", { deliveryIds });
+  const track = (hash) =>
+    controller.execute(requests[0], "batch", "track", { hash });
+  const original = server.getLedgerEntries;
+  try {
+    await db.delivery.createMany({
+      data: ids.map((id) => ({ ...record, id, registered: true })),
+    });
+    server.getLedgerEntries = async (key) => {
+      const rowId = Buffer.from(
+        scValToNative(key.contractData.key)[1],
+      ).toString("hex");
+      assert(ids.includes(rowId));
+      const result = await original(
+        require("./dist/stellar").deliveryKey(config.contract, id),
+      );
+      result.entries[0].key = key;
+      return result;
+    };
+    for (const invalid of [
+      [],
+      [id],
+      [id, id],
+      ["bad", id],
+      Array.from({ length: 11 }, () => randomBytes(32).toString("hex")),
+    ])
+      await assert.rejects(batch(invalid), /distinct/);
+    await assert.rejects(batch([ids[0], "a".repeat(64)]), /Not Found/);
+    await assert.rejects(
+      controller.execute(requests[1], "batch", "prepare", { deliveryIds: ids }),
+      /funder/,
+    );
+    ledger = 601;
+    await assert.rejects(batch(ids), /unexpired/);
+    ledger = 502;
+    await db.delivery.updateMany({
+      where: { id: { in: ids } },
+      data: { checkedLedger: ledger },
+    });
+    const p = await batch(ids);
+    assert.equal(p.totalAmount, "18014398509481992");
+    const op = new Transaction(p.xdr, Networks.TESTNET).operations[0].func
+      .invokeContract;
+    assert.equal(op.functionName.toString(), "fund_batch");
+    assert.deepEqual(
+      scValToNative(op.args[0]).map((x) => Buffer.from(x).toString("hex")),
+      ids,
+    );
+    await assert.rejects(
+      controller.execute(requests[0], ids[0], "track", { hash: p.hash }),
+      /Unknown/,
+    );
+    await assert.rejects(track("0".repeat(64)), /Not Found/);
+    assert.equal((await track(p.hash)).state, "submitted");
+    assert.equal((await track(p.hash)).state, "submitted");
+    receipt = "NOT_FOUND";
+    await assert.rejects(batch(ids), /awaiting funding/);
+    phase = "Funded";
+    receipt = "SUCCESS";
+    ledger++;
+    for (const d of ids)
+      assert.equal(
+        (await controller.execute(requests[0], d, "sync", {})).status,
+        "funded",
+      );
+    assert.equal((await track(p.hash)).state, "confirmed");
+    await assert.rejects(batch(ids), /ineligible/);
+    console.log("Batch funding passed");
+  } finally {
+    server.getLedgerEntries = original;
+    phase = "Pending";
+    receipt = "SUCCESS";
+    await db.notification.deleteMany({ where: { deliveryId: { in: ids } } });
+    await db.delivery.deleteMany({ where: { id: { in: ids } } });
+  }
 }

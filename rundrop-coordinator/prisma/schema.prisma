@@ -111,7 +111,7 @@ model Delivery {
 }
 
 model EscrowTransaction {
-  hash       String   @id
+  hash       String
   deliveryId String
   delivery   Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   actorId    String
@@ -121,6 +121,7 @@ model EscrowTransaction {
   expiresAt  DateTime
   createdAt  DateTime @default(now())
 
+  @@id([hash, deliveryId])
   @@index([deliveryId, createdAt])
 }
 

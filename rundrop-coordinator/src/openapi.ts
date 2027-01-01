@@ -373,7 +373,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.5.0",
+    version: "0.6.0",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -660,15 +660,72 @@ route(
   false,
   { requiresVerification: bool, ...loginSession },
 );
+const batchIds = {
+  type: "array",
+  minItems: 2,
+  maxItems: 10,
+  uniqueItems: true,
+  items: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  example: [id, "ef".repeat(32)],
+};
+const batchHash = { ...text, pattern: "^[a-f0-9]{64}$", example: hash };
+route(
+  "post",
+  "/escrow/batch/prepare",
+  "Prepare one unsigned fund_batch transaction for 2–10 registered deliveries owned by the signed-in funder. All must share a token and wallet. Sign once and broadcast on Stellar Testnet before expiry.",
+  201,
+  { deliveryIds: batchIds },
+  [],
+  false,
+  false,
+  {
+    deliveryIds: batchIds,
+    hash: batchHash,
+    network: text,
+    signer: text,
+    xdr: text,
+    token: text,
+    totalAmount: {
+      ...text,
+      description:
+        "Combined amount including platform fees in 10^-7 USDC units",
+    },
+    fee: { ...text, description: "Maximum network fee in stroops" },
+    expiresAt: date,
+  },
+);
+route(
+  "post",
+  "/escrow/batch/track",
+  "Report the prepared hash after wallet broadcast. Retry safely with the same hash. Read each delivery for confirmed funding.",
+  201,
+  { hash: batchHash },
+  [],
+  false,
+  false,
+  {
+    hash: batchHash,
+    deliveryIds: batchIds,
+    state: actions("submitted", "confirmed"),
+  },
+);
 for (const [path, methods] of Object.entries(paths))
   for (const [method, op] of Object.entries(methods) as [string, any][]) {
     for (const [code, description] of Object.entries(errors)) {
       const message =
-        code === "400" && path !== "/deliveries"
-          ? "Bad Request"
-          : code === "409" && !path.startsWith("/escrow")
-            ? "Conflict"
-            : description;
+        path.startsWith("/escrow/batch/") && code === "400"
+          ? path.endsWith("prepare")
+            ? "Supply 2 to 10 distinct lowercase delivery IDs"
+            : "Invalid transaction hash"
+          : path.startsWith("/escrow/batch/") && code === "409"
+            ? path.endsWith("prepare")
+              ? "Batch contains an ineligible delivery"
+              : "Expired or changed batch. Refresh delivery statuses."
+            : code === "400" && path !== "/deliveries"
+              ? "Bad Request"
+              : code === "409" && !path.startsWith("/escrow")
+                ? "Conflict"
+                : description;
       op.responses[code] = {
         description: message,
         content: {
@@ -797,6 +854,22 @@ example(
   { id: text, stage: text },
   "patch",
 );
+example("/escrow/batch/prepare", {
+  deliveryIds: batchIds.example,
+  xdr: "EXAMPLE_ONLY",
+  network: "Test SDF Network ; September 2015",
+  signer: base.funder,
+  token: base.token,
+  totalAmount: "2060000",
+  hash,
+  fee: "22000",
+  expiresAt: now,
+});
+example("/escrow/batch/track", {
+  hash,
+  state: "submitted",
+  deliveryIds: batchIds.example,
+});
 example("/escrow/{id}/prepare", {
   xdr: "EXAMPLE_ONLY",
   network: "Test SDF Network ; September 2015",
