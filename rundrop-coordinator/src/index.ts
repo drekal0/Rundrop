@@ -24,7 +24,7 @@ import { provisionStagingAdmin } from "./staging-admin";
 import { WalletAuthController } from "./wallet-auth";
 import { AuthController, db, identity } from "./auth";
 import { postgresStore, scope } from "./postgres";
-import { ManagementController } from "./management";
+import { ManagementController, listRiders } from "./management";
 import { EscrowController, startReconciliation } from "./escrow";
 import { check } from "./check-contract";
 import { config } from "./stellar";
@@ -69,6 +69,14 @@ class DashboardController {
       _count: true,
     });
     const window = pagination(req.query);
+    const riderWindow = pagination({
+      page: req.query.riderPage,
+      limit: req.query.riderLimit,
+    });
+    const options =
+      account.role === "USER"
+        ? await listRiders(riderWindow.skip, riderWindow.take + 1)
+        : [];
     const recent = await db.delivery.findMany({
       where,
       ...window,
@@ -135,6 +143,10 @@ class DashboardController {
       role: account.role,
       counts,
       testnet: config,
+      riders: options.slice(0, riderWindow.take),
+      riderPage: riderWindow.skip / riderWindow.take + 1,
+      riderLimit: riderWindow.take,
+      hasMoreRiders: options.length > riderWindow.take,
       recent: recent.map((d) => ({
         ...d,
         timeoutLedger: Number(d.timeoutLedger),

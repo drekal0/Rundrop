@@ -90,6 +90,8 @@ try {
     ).toString("base64"),
   });
   await call("/rider-application", 201, other, {});
+  const picker = async () => (await call("/dashboard", 200, owner)).riders;
+  assert(!(await picker()).some((x) => x.id === candidate.id));
   const review = "/admin/accounts/" + candidate.id;
   const decision = { action: "approve", reason: "Test onboarding" };
   await call(review, 403, owner, decision);
@@ -100,6 +102,31 @@ try {
     password,
   });
   assert.equal((await call("/auth/me", 200, newSession.token)).role, "RIDER");
+  const listed = (await picker()).find((x) => x.id === candidate.id);
+  assert.deepEqual(listed, {
+    id: candidate.id,
+    name: "Rider Applicant",
+    wallet: applicant.publicKey(),
+  });
+  for (const who of [rider, admin])
+    assert.deepEqual((await call("/dashboard", 200, who)).riders, []);
+  const first = await call("/dashboard?riderLimit=1", 200, owner);
+  const next = await call("/dashboard?riderPage=2&riderLimit=1", 200, owner);
+  assert(
+    first.hasMoreRiders &&
+      first.riders.length === 1 &&
+      first.riders[0].id !== next.riders[0].id,
+  );
+  await call("/dashboard?riderPage=0", 400, owner);
+  await db.account.update({
+    where: { id: candidate.id },
+    data: { suspendedAt: new Date() },
+  });
+  assert(!(await picker()).some((x) => x.id === candidate.id));
+  await db.account.update({
+    where: { id: candidate.id },
+    data: { suspendedAt: null },
+  });
   await db.adminLog.deleteMany({ where: { target: candidate.id } });
   await db.account.update({
     where: { id: candidate.id },

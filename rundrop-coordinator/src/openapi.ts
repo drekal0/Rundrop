@@ -64,6 +64,16 @@ function route(
         in: "query",
         schema: { type: "integer", minimum: 1, maximum: max, default: initial },
       });
+  if (path === "/dashboard")
+    for (const [name, maximum, initial] of [
+      ["riderPage", 10000, 1],
+      ["riderLimit", 100, 25],
+    ])
+      parameters.push({
+        name,
+        in: "query",
+        schema: { type: "integer", minimum: 1, maximum, default: initial },
+      });
   const requestBody = fields
     ? {
         required: true,
@@ -213,7 +223,7 @@ route("post", "/profile/wallet", "User only. Submit base64 signature.", 201, {
 route(
   "get",
   "/dashboard",
-  "Role-scoped summary and paged deliveries",
+  "Role-scoped summary and paged deliveries. Funders also receive eligible riders, independently paginated. Online status is unknown.",
   200,
   undefined,
   [],
@@ -373,7 +383,7 @@ export const spec = {
   openapi: "3.0.3",
   info: {
     title: "Rundrop coordinator",
-    version: "0.6.0",
+    version: "0.6.1",
     description:
       "Testnet delivery and escrow API. Use the login token as a bearer token. Do not enter production credentials or private keys.",
   },
@@ -902,6 +912,10 @@ get(
     limit: 25,
     total: 0,
     recent: [],
+    riders: [{ id: "rider-2", name: "Ada", wallet: base.rider }],
+    riderPage: 1,
+    riderLimit: 25,
+    hasMoreRiders: false,
   },
   {
     ...page,
@@ -912,6 +926,10 @@ get(
     channels: { ...obj({ sms: bool, email: bool }), nullable: true },
     testnet: ref("Testnet"),
     counts: obj(Object.fromEntries(Object.keys(counts).map((k) => [k, int]))),
+    riders: list(ref("Rider")),
+    riderPage: int,
+    riderLimit: int,
+    hasMoreRiders: bool,
     recent: list(
       obj({
         ...delivery,

@@ -20,6 +20,29 @@ import { Prisma } from "@prisma/client";
 import { db, identity, publicFields } from "./auth";
 import { decodePreimageInput, verifyPreimage } from "./crypto";
 
+// Keep the dashboard picker and rider search on the same visibility policy.
+export function listRiders(skip: number, take: number, q?: string) {
+  return db.account.findMany({
+    where: {
+      role: "RIDER",
+      suspendedAt: null,
+      wallet: { not: null },
+      ...(q
+        ? {
+            OR: [
+              { wallet: q },
+              { name: { startsWith: q, mode: "insensitive" as const } },
+            ],
+          }
+        : {}),
+    },
+    select: { id: true, name: true, wallet: true },
+    skip,
+    take,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  });
+}
+
 @Controller()
 export class ManagementController {
   @Get("riders")
@@ -32,17 +55,7 @@ export class ManagementController {
         "Enter 2-80 characters of a rider name or a complete wallet",
       );
     return {
-      riders: await db.account.findMany({
-        where: {
-          role: "RIDER",
-          suspendedAt: null,
-          wallet: { not: null },
-          OR: [{ wallet: q }, { name: { startsWith: q, mode: "insensitive" } }],
-        },
-        select: { id: true, name: true, wallet: true },
-        take: 10,
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-      }),
+      riders: await listRiders(0, 10, q),
     };
   }
   @Patch("profile")

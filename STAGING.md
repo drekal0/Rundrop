@@ -110,3 +110,15 @@ account and revoke its sessions. No Stellar signing key is granted.
 5. On 400 check IDs, on 403 check wallet and role, on 404 check ownership.
    On 409 refresh delivery and transaction states before preparing again.
    If a broadcast result is unclear, look up the hash before retrying.
+
+## Funder rider picker (0.6.1)
+
+GET /dashboard includes riders, riderPage, riderLimit and hasMoreRiders.
+Show each rider's name with a shortened wallet as a fallback. Submit the
+selected full wallet as rider on POST /deliveries. Only USER sessions get
+options. RIDER and ADMIN sessions receive an empty array. Eligibility means
+a non-suspended RIDER with a linked wallet. No online or workload status
+is tracked. Refresh before assignment and handle a rider becoming ineligible.
+Use ?riderPage=2&riderLimit=25 to load more (default 25, maximum 100).
+Delivery page and limit remain independent. GET /riders?q= still supports
+search by name prefix (at least two characters) or full wallet address.
