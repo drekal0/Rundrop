@@ -11,7 +11,7 @@ it("maps all ten contract errors without echoing the RPC envelope", () => {
     "code",
     "timeout",
     "Empty",
-    "mismatch",
+    "validation",
   ];
   expected.forEach((word, i) => {
     const msg = contractMessage(
@@ -23,4 +23,14 @@ it("maps all ten contract errors without echoing the RPC envelope", () => {
     expect(msg).not.toContain("sensitive");
   });
   expect(contractMessage("Error(Contract, #11)")).toBeUndefined();
+});
+
+it("does not confuse a token balance failure with a batch mismatch", () => {
+  const e = new Error("Error(Contract, #10) sensitive payload");
+  expect(contractMessage(e, "fund")).toContain("USDC balance");
+  expect(contractMessage(e, "fund")).not.toMatch(/batch|sensitive/i);
+  expect(contractMessage(e, "fund_batch")).toContain(
+    "USDC balance, funder and token",
+  );
+  expect(contractMessage(e, "confirm")).not.toMatch(/batch|sensitive/i);
 });

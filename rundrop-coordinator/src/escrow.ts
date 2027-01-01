@@ -30,12 +30,12 @@ import {
   invocation,
 } from "./stellar";
 
-async function remote<T>(call: () => Promise<T>) {
+async function remote<T>(call: () => Promise<T>, action?: string) {
   try {
     return await call();
   } catch (e) {
     if (e instanceof HttpException) throw e;
-    const friendly = contractMessage(e);
+    const friendly = contractMessage(e, action);
     if (friendly) throw new ConflictException(friendly);
     // SDK errors may carry the confirmation preimage inside a serialized envelope.
     throw new ServiceUnavailableException(
@@ -215,7 +215,7 @@ async function batch(actor: import("./auth").Actor, step: string, body: any) {
       ids.map((id) => xdr.ScVal.scvBytes(Buffer.from(id, "hex"))),
     ),
   );
-  const tx = await remote(() => prepare({ signer, operation }));
+  const tx = await remote(() => prepare({ signer, operation }), batchAction);
   const hash = Buffer.from(tx.hash()).toString("hex"),
     expiresAt = new Date(Number(tx.timeBounds!.maxTime) * 1000);
   await db.$transaction(async (store) => {
@@ -289,7 +289,7 @@ export class EscrowController {
         actor.role === "ADMIN" && ["release", "refund"].includes(body.action)
           ? explanation(body.reason)
           : null;
-      const tx = await remote(() => prepare(call));
+      const tx = await remote(() => prepare(call), body.action);
       const hash = Buffer.from(tx.hash()).toString("hex");
       await db.$transaction(async (store) => {
         const attempt = await store.escrowTransaction.upsert({
